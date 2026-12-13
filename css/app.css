@@ -182,3 +182,14 @@ a{color:var(--azul)}
 .abas button{min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--borda);background:#fff;font-weight:700;font-size:13px;cursor:pointer}
 .abas button.sel{background:var(--azul);border-color:var(--azul);color:#fff}
 .btn-cadastrar{width:100%;min-height:62px;font-size:19px;margin:2px 0 14px}
+.opcoes2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.opcoes2 button{min-height:54px;border-radius:12px;border:2px solid var(--borda);background:#fff;font-weight:800;font-size:18px;letter-spacing:1px;cursor:pointer}
+.opcoes2 button.sel-sim{background:var(--verde);border-color:var(--verde);color:#fff}
+.opcoes2 button.sel-nao{background:#6B7280;border-color:#6B7280;color:#fff}
+.contador.destaque{border:2px solid var(--verde);background:var(--verde-claro)}
+.contador .txt u{text-decoration-thickness:2px}
+.rotulo-bairro{background:rgba(255,255,255,.88);border:0;box-shadow:none;font-weight:800;font-size:12px;color:#14213D;padding:2px 6px;border-radius:6px}
+.rotulo-bairro:before{display:none}
+.cores-limite{display:flex;gap:6px;flex-wrap:wrap}
+.cores-limite button{width:32px;height:32px;border-radius:16px;border:3px solid #fff;box-shadow:0 0 0 1px var(--borda);cursor:pointer}
+.cores-limite button.sel{box-shadow:0 0 0 3px #14213D}

@@ -57,6 +57,8 @@ O app funciona no celular e no computador, com ou sem internet. Ele tem duas par
 - **Localização da casa:** no celular, "Marcar pelo GPS" na porta da casa (funciona sem internet). No computador, ou se o GPS falhar, "Marcar no mapa" e toque no ponto da casa.
 - **Bairros:** a Sede e a Vila de São João do Abade têm bairros próprios (Lei Municipal nº 2.206/2022). No cadastro, escreva a rua e o número em **Endereço** e, em **Bairro / interior**, digite as primeiras letras e toque no nome certo (bairro da cidade, bairro do Abade ou interior). Em **Editar localidades → Bairros** você acrescenta, renomeia ou apaga bairros.
 - **Painel:** gráfico de rosca "De onde vêm os votos" (Tudo, Cidade, Abade, Interiores), que se atualiza a cada cadastro, e o botão **Cadastrar eleitor**.
+- **Vai votar?** Só NÃO ou SIM. Depois: quantos votam na casa (contando a pessoa) e, desses, quantos **vão votar** no candidato. A contagem usa só o "vão votar".
+- **Limites dos bairros:** em Editar localidades → Bairros → botão de mapa ao lado de cada bairro, toque em volta do bairro no satélite e salve. O contorno aparece colorido nos mapas, e ao marcar a casa no mapa o app já diz o bairro.
 - **Mapa / Satélite:** no canto do mapa dá para trocar para a imagem de satélite, boa para achar a casa no interior.
 - **Veículos (só você vê):** carro de passeio, van, micro-ônibus e ônibus, com filtro por tipo.
 - **ECA:** texto consolidado do Planalto, copiado em 04/11/2026, que funciona sem internet. Quando a lei mudar, peça uma atualização.

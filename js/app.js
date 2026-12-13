@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '1.3.0';
+  const VERSAO = '1.4.0';
   const C = window.CONFIG || {};
   const CENTRO_CURUCA = [-0.7339, -47.855];
 
@@ -528,11 +528,14 @@
   const nomeBairro = (e) => { const b = e.bairro_id && S.bairros.find((x) => x.id === e.bairro_id); return b ? b.nome : (e.bairro || ''); };
   const lugarDe = (e) => [nomeCurto(e.localidade_id), nomeBairro(e)].filter(Boolean).join(' · ');
   const locsComBairros = () => S.localidades.filter((l) => S.bairros.some((b) => b.localidade_id === l.id));
+  // Votos da casa (contando a pessoa) e quantos desses vão votar no candidato — é o "vão votar" que conta.
+  const votosCasaDe = (e) => (e.votos_casa != null ? Number(e.votos_casa) : 1 + (Number(e.votantes_casa) || 0));
+  const vaoVotarDe = (e) => (e.vao_votar != null ? Number(e.vao_votar) : (e.intencao === 'sim' ? votosCasaDe(e) : 0));
   function contas(lista) {
     const sim = lista.filter((e) => e.intencao === 'sim');
-    const casas = sim.reduce((s, e) => s + (Number(e.votantes_casa) || 0), 0);
+    const vao = lista.reduce((s, e) => s + vaoVotarDe(e), 0);
     return {
-      total: lista.length, sim: sim.length, casas, estimado: sim.length + casas,
+      total: lista.length, sim: sim.length, vao, estimado: vao, nasCasas: lista.reduce((s, e) => s + votosCasaDe(e), 0),
       talvez: lista.filter((e) => e.intencao === 'talvez').length,
       nao: lista.filter((e) => e.intencao === 'nao').length,
       votaram: lista.filter((e) => e.ja_votou).length,
@@ -544,7 +547,7 @@
     const sel = e.ja_votou ? '<span class="selo votou">VOTOU</span>' : `<span class="selo ${e.intencao}">${e.intencao === 'sim' ? 'SIM' : e.intencao === 'talvez' ? 'TALVEZ' : 'NÃO'}</span>`;
     const lugar = lugarDe(e);
     return `<button class="item" data-eleitor="${esc(e.id)}"><div class="corpo"><div class="t">${esc(e.nome)}</div>
-      <div class="s">${esc(fmtCel(e.celular))} · ${esc(lugar)}${e.votantes_casa ? ` · +${e.votantes_casa} na casa` : ''}${e._pendente ? ' · aguardando envio' : ''}</div></div>${sel}</button>`;
+      <div class="s">${esc(fmtCel(e.celular))} · ${esc(lugar)} · ${vaoVotarDe(e)} de ${votosCasaDe(e)} vão votar${e._pendente ? ' · aguardando envio' : ''}</div></div>${sel}</button>`;
   }
   function ligarItens(raiz) { $$('[data-eleitor]', raiz).forEach((b) => b.addEventListener('click', () => ir('eleitor', { id: b.dataset.eleitor }))); }
 
@@ -558,7 +561,7 @@
         <div class="grade3" style="margin-top:12px">
           <div class="mini" style="background:var(--fundo)"><b>${c.total}</b><span>meus cadastros</span></div>
           <div class="mini" style="background:var(--fundo)"><b>${c.sim}</b><span>disseram sim</span></div>
-          <div class="mini" style="background:var(--fundo)"><b>${c.casas}</b><span>votam nas casas</span></div>
+          <div class="mini" style="background:var(--fundo)"><b>${c.vao}</b><span>vão votar</span></div>
         </div></div>
       <button class="btn btn-pri btn-bloco" id="b-novo" style="min-height:58px;font-size:18px">${icone('mais')} Novo cadastro</button>
       <button class="btn btn-sec btn-bloco" id="b-cand" style="margin-top:10px">${icone('pessoa')} Quem é o candidato?</button>
@@ -574,7 +577,7 @@
   // ---------- tela: painel (administrador) ----------
   function telaPainel() {
     const c = contas(S.eleitores), m = meta();
-    const pctSim = Math.min(100, (c.sim / m) * 100), pctCasa = Math.min(100 - pctSim, (c.casas / m) * 100);
+    const pctBarra = Math.min(100, (c.estimado / m) * 100);
     const pct = Math.round((c.estimado / m) * 100);
     const online = S.perfis.filter((p) => p.ativo && estaOnline(p.id)).length;
     const pendEquipe = S.presenca.reduce((s, p) => s + (p.pendentes || 0), 0);
@@ -583,10 +586,10 @@
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
           <b style="font-size:14px;color:var(--tinta2)">Rumo à meta de ${m} votos</b><span class="mudo pequeno">${online} da equipe on-line</span></div>
         <div style="display:flex;align-items:baseline;gap:10px;margin-top:8px;flex-wrap:wrap">
-          <span class="meta-num">${c.estimado}</span><span style="font-size:15px;color:var(--tinta2)">votos estimados · ${pct}%</span></div>
-        <div class="barra"><span style="width:${pctSim}%;background:var(--azul)"></span><span style="width:${pctCasa}%;background:#8FA8D3"></span></div>
-        <div class="legenda"><span><i style="background:var(--azul)"></i>${c.sim} disseram Sim</span><span><i style="background:#8FA8D3"></i>${c.casas} votam nas casas</span></div>
-        <p class="mudo pequeno" style="margin:10px 0 0">Estimado = quem disse Sim + as pessoas que votam na casa delas. Pode variar para mais ou para menos.</p>
+          <span class="meta-num">${c.estimado}</span><span style="font-size:15px;color:var(--tinta2)">vão votar · ${pct}% da meta</span></div>
+        <div class="barra"><span style="width:${pctBarra}%;background:var(--azul)"></span></div>
+        <div class="legenda"><span><i style="background:var(--azul)"></i>${c.vao} vão votar</span><span>${c.sim} disseram Sim</span><span>${c.nasCasas} votos nas casas cadastradas</span></div>
+        <p class="mudo pequeno" style="margin:10px 0 0">Conta só quem a casa disse que <b>vai votar</b> no candidato, não o total de votos da casa.</p>
         ${pendEquipe ? `<p class="mudo pequeno" style="margin:6px 0 0;color:#9A3412">${pendEquipe} cadastro(s) da equipe ainda sem internet para subir.</p>` : ''}
       </div>
       <div class="cartao" id="cartao-rosca"></div>
@@ -655,7 +658,7 @@
     const vilas = S.localidades.filter((l) => l.zona === 'rural' && bairrosDe(l.id).length);
     const abas = [['tudo', 'Tudo'], ['cidade', 'Cidade']].concat(vilas.map((l) => ['vila:' + l.id, nomeCurto(l.id).replace('São João do ', '')]), [['interiores', 'Interiores']]);
     const pctMeta = Math.round((c.estimado / m) * 100);
-    caixa.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:14px;color:var(--tinta2)">De onde vêm os votos</b><span class="mudo pequeno">votos estimados</span></div>
+    caixa.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:14px;color:var(--tinta2)">De onde vêm os votos</b><span class="mudo pequeno">vão votar</span></div>
       <div class="rosca-caixa">
         <svg width="170" height="170" viewBox="0 0 42 42" role="img" aria-label="Gráfico de rosca dos votos estimados">
           <circle cx="21" cy="21" r="${R}" fill="none" stroke="#E3E8F1" stroke-width="6"></circle>${arcos}
@@ -666,7 +669,7 @@
           : '<p class="mudo" style="margin:0">Ainda não há votos estimados aqui. Eles aparecem conforme os cadastros forem feitos.</p>'}</div>
       </div>
       <div class="abas">${abas.map(([v, t]) => `<button data-visao="${v}" class="${v === visaoRosca ? 'sel' : ''}">${esc(t)}</button>`).join('')}</div>
-      <p class="mudo pequeno" style="margin:10px 0 0">${c.total} cadastros · ${c.talvez} talvez · ${c.votaram} já votaram</p>`;
+      <p class="mudo pequeno" style="margin:10px 0 0">${c.total} cadastros · ${c.sim} sim · ${c.nao} não · ${c.votaram} já votaram</p>`;
     $$('[data-visao]', caixa).forEach((b) => b.onclick = () => { visaoRosca = b.dataset.visao; desenharRosca(); });
     $$('[data-f]', caixa).forEach((b) => b.onclick = () => {
       const x = fatias[Number(b.dataset.f)];
@@ -678,14 +681,87 @@
   }
 
   // ---------- mapas: botão Mapa / Satélite ----------
-  function camadasBase(mapa) {
+  function camadasBase(mapa, forcarSatelite) {
     const ruas = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
     const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       { maxZoom: 19, maxNativeZoom: 18, attribution: 'Imagens de satélite © Esri' });
     let pref = 'mapa'; try { pref = localStorage.getItem('cv-base') || 'mapa'; } catch (e) { /* ok */ }
-    (pref === 'satelite' ? sat : ruas).addTo(mapa);
+    (pref === 'satelite' || forcarSatelite ? sat : ruas).addTo(mapa);
     L.control.layers({ 'Mapa': ruas, 'Satélite': sat }, null, { collapsed: false, position: 'topright' }).addTo(mapa);
     mapa.on('baselayerchange', (ev) => { try { localStorage.setItem('cv-base', ev.name === 'Satélite' ? 'satelite' : 'mapa'); } catch (e) { /* ok */ } });
+  }
+
+  // ---------- limites dos bairros no mapa (uma cor para cada bairro) ----------
+  const CORES_BAIRRO = ['#E24B4A', '#378ADD', '#1D9E75', '#EF9F27', '#7F77DD', '#D4537E', '#639922', '#D85A30', '#0F6E56', '#BA7517', '#534AB7', '#993556', '#185FA5', '#3B6D11', '#A32D2D', '#854F0B'];
+  const temLimite = (b) => Array.isArray(b.limite) && b.limite.length >= 3;
+  const corBairro = (b) => b.cor || CORES_BAIRRO[S.bairros.slice().sort((x, y) => x.id - y.id).findIndex((x) => x.id === b.id) % CORES_BAIRRO.length];
+  function desenharBairros(mapa, exceto) {
+    const grupo = L.layerGroup();
+    S.bairros.filter((b) => temLimite(b) && b.id !== exceto).forEach((b) => {
+      const cor = corBairro(b);
+      L.polygon(b.limite, { color: cor, weight: 3, opacity: 0.95, fillColor: cor, fillOpacity: 0.10, interactive: false })
+        .bindTooltip(esc(b.nome), { permanent: true, direction: 'center', className: 'rotulo-bairro' }).addTo(grupo);
+    });
+    grupo.addTo(mapa);
+    return grupo;
+  }
+  function dentro(lat, lng, poli) {
+    let d = false;
+    for (let i = 0, j = poli.length - 1; i < poli.length; j = i++) {
+      const [yi, xi] = poli[i], [yj, xj] = poli[j];
+      if (((yi > lat) !== (yj > lat)) && (lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi)) d = !d;
+    }
+    return d;
+  }
+  const bairroDoPonto = (lat, lng) => S.bairros.find((b) => temLimite(b) && dentro(lat, lng, b.limite)) || null;
+
+  // Ferramenta do administrador: desenhar o limite de um bairro tocando ponto a ponto no satélite
+  function desenharLimite(b, l) {
+    if (!navigator.onLine) return aviso('Precisa de internet para salvar o limite.');
+    let pontos = temLimite(b) ? b.limite.map((p) => p.slice()) : [];
+    let cor = corBairro(b);
+    const m = abrirModal(`<h2>Limite do bairro ${esc(b.nome)}</h2>
+      <p class="mudo pequeno" style="margin:0">Toque em volta do bairro, ponto por ponto, seguindo as ruas e os igarapés do limite. O contorno fecha sozinho.</p>
+      <div id="mapa-limite" class="mapa-modal" style="height:380px"></div>
+      <div class="cores-limite">${CORES_BAIRRO.slice(0, 12).map((c) => `<button type="button" data-cor="${c}" style="background:${c}" aria-label="Cor ${c}"></button>`).join('')}</div>
+      <p class="mudo pequeno" id="limite-info" style="margin:6px 0 8px"></p>
+      <div class="linha-btns"><button class="btn btn-sec" id="b-desfazer">Desfazer ponto</button><button class="btn btn-perigo" id="b-limpar">Limpar</button></div>
+      <div class="linha-btns" style="margin-top:8px"><button class="btn btn-sec" id="b-cancelar-limite">Cancelar</button><button class="btn btn-pri" id="b-salvar-limite">Salvar limite</button></div>`);
+    m.onclick = null;
+    const mapa = L.map('mapa-limite');
+    camadasBase(mapa, true);
+    desenharBairros(mapa, b.id);
+    S.mapaModal = mapa;
+    const camada = L.layerGroup().addTo(mapa);
+    const pintar = () => {
+      camada.clearLayers();
+      if (pontos.length >= 2) L.polygon(pontos, { color: cor, weight: 3, fillColor: cor, fillOpacity: 0.15 }).addTo(camada);
+      pontos.forEach((p) => L.circleMarker(p, { radius: 5, color: '#fff', weight: 2, fillColor: cor, fillOpacity: 1 }).addTo(camada));
+      $('#limite-info', m).textContent = pontos.length < 3 ? `${pontos.length} ponto(s). Precisa de pelo menos 3.` : `${pontos.length} pontos marcados.`;
+      $$('[data-cor]', m).forEach((x) => x.classList.toggle('sel', x.dataset.cor === cor));
+    };
+    if (pontos.length) mapa.fitBounds(pontos, { padding: [30, 30] });
+    else {
+      const ref = S.eleitores.filter((e) => e.localidade_id === l.id && e.lat);
+      const c = l.lat ? [l.lat, l.lng] : ref.length ? [ref[0].lat, ref[0].lng] : CENTRO_CURUCA;
+      mapa.setView(c, 16);
+    }
+    mapa.on('click', (e) => { pontos.push([+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6)]); pintar(); });
+    $$('[data-cor]', m).forEach((x) => x.onclick = () => { cor = x.dataset.cor; pintar(); });
+    $('#b-desfazer', m).onclick = () => { pontos.pop(); pintar(); };
+    $('#b-limpar', m).onclick = () => { pontos = []; pintar(); };
+    $('#b-cancelar-limite', m).onclick = () => modalBairros(l);
+    $('#b-salvar-limite', m).onclick = async () => {
+      if (pontos.length && pontos.length < 3) return aviso('Marque pelo menos 3 pontos, ou toque em Limpar para tirar o limite.');
+      const dados = { limite: pontos.length ? pontos : null, cor };
+      const { error } = await S.sb.from('bairros').update(dados).eq('id', b.id);
+      if (error) return aviso('Erro: ' + error.message);
+      Object.assign(b, dados); await salvar('bairros');
+      aviso(pontos.length ? `Limite de ${b.nome} salvo.` : `Limite de ${b.nome} retirado.`);
+      modalBairros(l);
+    };
+    pintar();
+    setTimeout(() => mapa.invalidateSize(), 250);
   }
 
   // ---------- localização (GPS e mapa) ----------
@@ -740,6 +816,7 @@
     })();
     const mapa = L.map('mapa-escolha').setView(centro, inicio ? 17 : 14);
     camadasBase(mapa);
+    desenharBairros(mapa);
     S.mapaModal = mapa;
     let marcador = null, ponto = null;
     const por = (latlng) => {
@@ -748,7 +825,8 @@
         marcador = L.marker(latlng, { draggable: true }).addTo(mapa);
         marcador.on('dragend', () => por(marcador.getLatLng()));
       } else marcador.setLatLng(latlng);
-      $('#mapa-info', m).textContent = `Ponto: ${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)}`;
+      const bp = bairroDoPonto(latlng.lat, latlng.lng);
+      $('#mapa-info', m).textContent = bp ? `Ponto no bairro ${bp.nome} (${nomeCurto(bp.localidade_id)})` : `Ponto: ${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)}`;
       $('#b-usar-ponto', m).disabled = false;
     };
     if (inicio) por(L.latLng(inicio[0], inicio[1]));
@@ -771,7 +849,7 @@
   function telaCadastro(params) {
     const ed = params.editar ? S.eleitores.find((e) => e.id === params.editar) : null;
     if (params.editar && !S.admin) { voltar(); return modalBloqueado('alterar um cadastro', ed); }
-    const f = ed ? Object.assign({}, ed) : { zona: null, votantes_casa: 0, intencao: 'sim', consentimento: false, localidade_id: null, bairro_id: null };
+    const f = ed ? Object.assign({}, ed) : { zona: null, votos_casa: 1, vao_votar: 0, intencao: null, consentimento: false, localidade_id: null, bairro_id: null };
     const enderecoInicial = ed ? [ed.endereco, ed.numero].filter(Boolean).join(', ') : '';
     const rotuloInicial = ed ? (ed.bairro_id ? nomeBairro(ed) : nomeCurto(ed.localidade_id)) : '';
 
@@ -795,11 +873,14 @@
         </div>
         <p class="mudo pequeno" id="gps-info" style="margin:6px 0 0">${f.lat ? `Localização salva (${Number(f.lat).toFixed(5)}, ${Number(f.lng).toFixed(5)})` : 'No celular, use o GPS na porta da casa (funciona sem internet). No computador, use o mapa.'}</p>
       </div>
-      <div class="contador"><div class="txt">Além do seu voto, quantas pessoas votam nesta casa?</div>
-        <div class="ctrl"><button type="button" id="b-menos" aria-label="Diminuir">−</button><span class="num" id="n-casa">${f.votantes_casa || 0}</span><button type="button" id="b-mais" aria-label="Aumentar">+</button></div></div>
       <div class="cartao">
         <div style="font-size:13px;font-weight:600;margin-bottom:6px">Vai votar no candidato?</div>
-        <div class="opcoes3"><button type="button" data-int="sim">Sim</button><button type="button" data-int="talvez">Talvez</button><button type="button" data-int="nao">Não</button></div>
+        <div class="opcoes2"><button type="button" data-int="nao">NÃO</button><button type="button" data-int="sim">SIM</button></div>
+        <div class="contador" style="margin-top:12px"><div class="txt">Na sua casa, contando com o seu voto, quantas pessoas votam?</div>
+          <div class="ctrl"><button type="button" id="b-menos" aria-label="Diminuir votos da casa">−</button><span class="num" id="n-casa">${votosCasaDe(f)}</span><button type="button" id="b-mais" aria-label="Aumentar votos da casa">+</button></div></div>
+        <div class="contador destaque"><div class="txt">Desses, quantos <u>vão votar</u> no candidato?<span class="mudo pequeno" style="display:block;font-weight:400">É este número que entra na contagem.</span></div>
+          <div class="ctrl"><button type="button" id="v-menos" aria-label="Diminuir quantos vão votar">−</button><span class="num" id="n-vao">${ed ? vaoVotarDe(f) : 0}</span><button type="button" id="v-mais" aria-label="Aumentar quantos vão votar">+</button></div></div>
+        <p class="mudo pequeno" id="resumo-casa" style="margin:-4px 0 0"></p>
         <label class="check"><input type="checkbox" name="consentimento" ${f.consentimento ? 'checked' : ''}>A pessoa autorizou guardar estes dados só para a campanha, e sabe que pode pedir para apagar.</label>
         <button class="btn btn-pri btn-bloco" type="submit" style="min-height:54px">${ed ? 'Salvar alterações' : 'Salvar cadastro'}</button>
       </div></form>`;
@@ -871,12 +952,40 @@
     $$('[data-int]').forEach((b) => b.addEventListener('click', () => { f.intencao = b.dataset.int; marcarInt(); }));
     marcarInt();
     const n = $('#n-casa');
-    $('#b-menos').onclick = () => { f.votantes_casa = Math.max(0, (f.votantes_casa || 0) - 1); n.textContent = f.votantes_casa; };
-    $('#b-mais').onclick = () => { f.votantes_casa = Math.min(30, (f.votantes_casa || 0) + 1); n.textContent = f.votantes_casa; };
+    // votos da casa (total) x quantos vão votar (o que conta)
+    f.votos_casa = votosCasaDe(f); f.vao_votar = ed ? vaoVotarDe(f) : 0;
+    const limitesVao = () => {
+      const max = f.intencao === 'nao' ? f.votos_casa - 1 : f.votos_casa;
+      const min = f.intencao === 'sim' ? 1 : 0;
+      f.vao_votar = Math.max(min, Math.min(max, f.vao_votar));
+      n.textContent = f.votos_casa; $('#n-vao').textContent = f.vao_votar;
+      $('#resumo-casa').textContent = `Casa com ${f.votos_casa} ${f.votos_casa === 1 ? 'voto' : 'votos'} · ${f.vao_votar === 0 ? 'ninguém vai' : f.vao_votar === 1 ? '1 vai' : f.vao_votar + ' vão'} votar no candidato.`;
+    };
+    $('#b-menos').onclick = () => { f.votos_casa = Math.max(1, f.votos_casa - 1); limitesVao(); };
+    $('#b-mais').onclick = () => { f.votos_casa = Math.min(40, f.votos_casa + 1); limitesVao(); };
+    $('#v-menos').onclick = () => { f.vao_votar -= 1; limitesVao(); };
+    $('#v-mais').onclick = () => {
+      if (f.vao_votar >= f.votos_casa) aviso('Aumente primeiro o total de votos da casa.');
+      f.vao_votar += 1; limitesVao();
+    };
+    $$('[data-int]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.int === 'sim' && f.vao_votar === 0) f.vao_votar = 1;
+      setTimeout(limitesVao, 0);
+    }));
+    limitesVao();
     const marcarPonto = (lat, lng, texto) => {
       f.lat = lat; f.lng = lng;
       const b = $('#b-gps'); b.disabled = false; b.classList.add('feito'); $('#b-gps span').textContent = 'Marcada ✓';
       $('#gps-info').innerHTML = esc(texto) + ` · <a href="${mapsPonto(lat, lng)}" target="_blank" rel="noopener">conferir no mapa</a>`;
+      const bp = bairroDoPonto(lat, lng);
+      if (!bp) return;
+      if (!f.localidade_id) {
+        f.localidade_id = bp.localidade_id; f.bairro_id = bp.id; f.zona = (S.localidades.find((x) => x.id === bp.localidade_id) || {}).zona || 'urbana';
+        $('#ac-local').value = bp.nome; mostrarEscolha(); mostrarBairros();
+        aviso(`A casa fica no bairro ${bp.nome}. Preenchi "Bairro / interior".`, 5000);
+      } else if (f.bairro_id !== bp.id) {
+        aviso(`Atenção: pelo mapa, a casa fica no bairro ${bp.nome}, mas o cadastro está em "${$('#ac-local').value}". Confira.`, 7000);
+      }
     };
     if (f.lat) { $('#b-gps').classList.add('feito'); $('#b-gps span').textContent = 'Marcada ✓'; }
     $('#b-mapa').onclick = () => escolherNoMapa(f.lat ? [f.lat, f.lng] : null, (lat, lng) => marcarPonto(lat, lng, 'Ponto marcado no mapa'));
@@ -912,6 +1021,7 @@
       const temBairros = bairrosDe(localidade_id).length > 0;
       const bairro_id = temBairros ? (f.bairro_id || null) : null;
       if (temBairros && !bairro_id) return aviso(`Escolha o bairro de ${nomeCurto(localidade_id)}.`);
+      if (f.intencao !== 'sim' && f.intencao !== 'nao') return aviso('Marque se vai votar: NÃO ou SIM.');
       if (!form.consentimento.checked) return aviso('Marque que a pessoa autorizou o cadastro.');
 
       // celular repetido = mesma pessoa
@@ -930,7 +1040,7 @@
         nome, celular: cel, zona: f.zona, localidade_id,
         endereco: form.endereco.value.trim().replace(/\s+/g, ' ') || null, numero: null,
         bairro_id, bairro: bairro_id ? (S.bairros.find((b) => b.id === bairro_id) || {}).nome || null : null, referencia: form.referencia.value.trim() || null,
-        lat: f.lat || null, lng: f.lng || null, votantes_casa: f.votantes_casa || 0, intencao: f.intencao, consentimento: true
+        lat: f.lat || null, lng: f.lng || null, votos_casa: f.votos_casa, vao_votar: f.vao_votar, votantes_casa: f.votos_casa - 1, intencao: f.intencao, consentimento: true
       };
       if (ed) return salvarEdicao(ed, dados);
       const novo = Object.assign({ id: novoId(), cadastrado_por: S.perfil.id, cadastrado_em: new Date().toISOString(), ja_votou: false, _pendente: true }, dados);
@@ -973,7 +1083,7 @@
           <dt>Local</dt><dd>${esc(lugar)}</dd>
           <dt>Endereço</dt><dd>${esc([e.endereco, e.numero].filter(Boolean).join(', ') || '—')}</dd>
           <dt>Referência</dt><dd>${esc(e.referencia || '—')}</dd>
-          <dt>Votam na casa</dt><dd>+${e.votantes_casa || 0} além dele(a)</dd>
+          <dt>Votos na casa</dt><dd>${votosCasaDe(e)} · <b>${vaoVotarDe(e)} vão votar</b> no candidato</dd>
           <dt>Cadastrado por</dt><dd>${esc(nomePerfil(e.cadastrado_por))}, ${esc(dataHora(e.cadastrado_em))}</dd>
           ${e.ja_votou ? `<dt>Votou</dt><dd>${esc(dataHora(e.votou_em))}${e.votou_marcado_por ? ' · marcado por ' + esc(nomePerfil(e.votou_marcado_por)) : ''}</dd>` : ''}
         </dl></div>
@@ -1014,7 +1124,7 @@
       <div class="filtros">
         <select id="s-loc"><option value="">Todas as localidades</option>${S.localidades.map((l) => `<option value="${l.id}" ${String(l.id) === filtro.loc ? 'selected' : ''}>${esc(l.nome)}</option>`).join('')}</select>
         <select id="s-bai" hidden></select>
-        <select id="s-int"><option value="">Sim, talvez e não</option><option value="sim">Só Sim</option><option value="talvez">Só Talvez</option><option value="nao">Só Não</option></select>
+        <select id="s-int"><option value="">Sim e não</option><option value="sim">Só Sim</option><option value="nao">Só Não</option></select>
         <select id="s-votou"><option value="">Votou ou não</option><option value="s">Já votaram</option><option value="n">Ainda não votaram</option></select>
         ${S.admin ? `<select id="s-por"><option value="">Toda a equipe</option>${S.perfis.map((p) => `<option value="${p.id}">${esc(p.nome)}</option>`).join('')}</select>` : ''}
       </div>
@@ -1218,12 +1328,12 @@
     }).join('');
     $('#tela').innerHTML = `
       <div id="mapa" class="mapa" role="region" aria-label="Mapa dos cadastros"></div>
-      <div class="legenda" style="margin:-4px 2px 12px"><span><i style="background:#1E7A46"></i>Sim</span><span><i style="background:#F2B705"></i>Talvez</span><span><i style="background:#6B7280"></i>Não</span><span><i style="background:#1B3A6B"></i>Já votou</span></div>
+      <div class="legenda" style="margin:-4px 2px 12px"><span><i style="background:#1E7A46"></i>Sim</span><span><i style="background:#6B7280"></i>Não</span><span><i style="background:#1B3A6B"></i>Já votou</span></div>
       <div class="cartao"><h2>Organizar rota de visitas</h2>
         <label class="campo">Localidade<select id="r-loc"><option value="">Todas</option>${S.localidades.map((l) => `<option value="${l.id}">${esc(l.nome)}</option>`).join('')}</select></label>
         <label class="campo" id="r-bai-c" hidden>Bairro<select id="r-bai"></select></label>
         <label class="campo">Quem visitar<select id="r-so">
-          <option value="sim-nao-votou">Disseram Sim e ainda não votaram</option><option value="talvez">Talvez (para conversar de novo)</option><option value="todos">Todos com localização</option></select></label>
+          <option value="sim-nao-votou">Disseram Sim e ainda não votaram</option><option value="nao">Disseram Não (para conversar de novo)</option><option value="todos">Todos com localização</option></select></label>
         <label class="campo">Veículo (opcional)<select id="r-vei"><option value="">—</option>${S.veiculos.map((v) => `<option value="${v.id}">${esc(rotuloVeiculo(v))}</option>`).join('')}</select></label>
         <button class="btn btn-pri btn-bloco" id="b-rota">${icone('pino')} Organizar a partir de onde estou</button>
         <div id="rota-res"></div>
@@ -1259,6 +1369,7 @@
     if (S.mapa) { S.mapa.remove(); S.mapa = null; }
     const m = L.map('mapa', { zoomControl: true }).setView(CENTRO_CURUCA, 12);
     camadasBase(m);
+    desenharBairros(m);
     const pts = S.eleitores.filter(noFiltroRota);
     const limites = [];
     pts.forEach((e) => {
@@ -1293,7 +1404,7 @@
   function organizarRota() {
     let alvo = S.eleitores.filter(noFiltroRota);
     if (rotaEstado.so === 'sim-nao-votou') alvo = alvo.filter((e) => e.intencao === 'sim' && !e.ja_votou);
-    if (rotaEstado.so === 'talvez') alvo = alvo.filter((e) => e.intencao === 'talvez');
+    if (rotaEstado.so === 'nao') alvo = alvo.filter((e) => e.intencao === 'nao');
     if (!alvo.length) return aviso('Ninguém com localização marcada nesse filtro.');
     const b = $('#b-rota'); b.disabled = true;
     const montar = (inicio) => {
@@ -1395,6 +1506,7 @@
         <div id="lista-bai">${lista.map((b) => `<div style="display:flex;gap:8px;margin-bottom:8px" data-bai="${b.id}">
           <input value="${esc(b.nome)}" aria-label="Nome do bairro" style="flex:1;min-width:0;height:44px;border:1px solid var(--borda);border-radius:10px;padding:0 10px;font-size:15px">
           <button class="vei-acao" data-ok aria-label="Salvar nome"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONES.ok}</svg></button>
+          <button class="vei-acao" data-limite aria-label="Desenhar limite no mapa" title="Limite no mapa" style="border-color:${corBairro(b)}"><svg viewBox="0 0 24 24" aria-hidden="true" style="stroke:${corBairro(b)}">${ICONES.mapa}</svg></button>
           <button class="vei-acao perigo" data-del aria-label="Apagar bairro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>`).join('') || '<p class="mudo">Nenhum bairro ainda.</p>'}</div>
         <div style="display:flex;gap:8px;margin:12px 0"><input id="novo-bai" placeholder="Novo bairro" style="flex:1;min-width:0;height:46px;border:1px solid var(--borda);border-radius:10px;padding:0 10px;font-size:15px"><button class="btn btn-pri" id="b-add-bai">Acrescentar</button></div>
         <button class="btn btn-sec btn-bloco" data-fechar>Fechar</button>`);
@@ -1412,6 +1524,7 @@
       };
       $$('[data-bai]', m).forEach((linha) => {
         const id = Number(linha.dataset.bai), b = S.bairros.find((x) => x.id === id);
+        $('[data-limite]', linha).onclick = () => desenharLimite(b, l);
         $('[data-ok]', linha).onclick = async () => {
           const nome = $('input', linha).value.trim().replace(/\s+/g, ' ');
           if (!nome || nome === b.nome) return;
@@ -1673,9 +1786,9 @@
 
   // ---------- exportar ----------
   function exportarCSV() {
-    const cab = ['Nome', 'Celular', 'Zona', 'Localidade', 'Endereço', 'Número', 'Bairro', 'Referência', 'Latitude', 'Longitude', 'Votam na casa', 'Intenção', 'Já votou', 'Cadastrado por', 'Cadastrado em'];
+    const cab = ['Nome', 'Celular', 'Zona', 'Localidade', 'Endereço', 'Número', 'Bairro', 'Referência', 'Latitude', 'Longitude', 'Votos na casa', 'Vão votar', 'Intenção', 'Já votou', 'Cadastrado por', 'Cadastrado em'];
     const cel = (v) => { const s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    const linhas = S.eleitores.map((e) => [e.nome, fmtCel(e.celular), e.zona, nomeLocal(e.localidade_id), e.endereco, e.numero, nomeBairro(e), e.referencia, e.lat, e.lng, e.votantes_casa, e.intencao, e.ja_votou ? 'sim' : 'não', nomePerfil(e.cadastrado_por), new Date(e.cadastrado_em).toLocaleString('pt-BR')].map(cel).join(';'));
+    const linhas = S.eleitores.map((e) => [e.nome, fmtCel(e.celular), e.zona, nomeLocal(e.localidade_id), e.endereco, e.numero, nomeBairro(e), e.referencia, e.lat, e.lng, votosCasaDe(e), vaoVotarDe(e), e.intencao, e.ja_votou ? 'sim' : 'não', nomePerfil(e.cadastrado_por), new Date(e.cadastrado_em).toLocaleString('pt-BR')].map(cel).join(';'));
     const blob = new Blob(['﻿' + [cab.join(';')].concat(linhas).join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     a.download = `cadastros-${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(a); a.click();
