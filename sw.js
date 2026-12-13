@@ -1,5 +1,5 @@
 // Service worker: guarda o app no aparelho para abrir sem internet.
-const VERSAO = 'cv-1.1.0';
+const VERSAO = 'cv-1.2.0';
 const ARQUIVOS = [
   './', 'index.html', 'manifest.json', 'css/app.css',
   'js/config.js', 'js/db.js', 'js/app.js', 'js/eca.js',
@@ -35,7 +35,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
 
   // Pedaços do mapa: usa o guardado; se não tiver, baixa e guarda.
-  if (url.hostname.endsWith('tile.openstreetmap.org')) {
+  if (url.hostname.endsWith('tile.openstreetmap.org') || url.hostname === 'server.arcgisonline.com') {
     e.respondWith(caches.match(req).then((r) => r || fetch(req).then((resp) => {
       if (resp.ok || resp.type === 'opaque') guardarMapa(req, resp.clone());
       return resp;

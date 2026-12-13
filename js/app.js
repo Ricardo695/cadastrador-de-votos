@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '1.1.0';
+  const VERSAO = '1.2.0';
   const C = window.CONFIG || {};
   const CENTRO_CURUCA = [-0.7339, -47.855];
 
@@ -61,13 +61,13 @@
   // ---------- estado ----------
   const S = {
     sb: null, perfil: null, admin: false,
-    eleitores: [], perfis: [], localidades: [], candidato: null,
+    eleitores: [], perfis: [], localidades: [], bairros: [], candidato: null,
     veiculos: [], presenca: [], ocorrencias: [], fila: [],
     online: navigator.onLine, sincronizando: false,
     rota: null, params: null, hist: [], canal: null, pulso: null, mapa: null, ecaCarregado: false
   };
 
-  const CHAVES = ['eleitores', 'perfis', 'localidades', 'candidato', 'veiculos', 'presenca', 'ocorrencias', 'fila', 'perfil'];
+  const CHAVES = ['eleitores', 'perfis', 'localidades', 'bairros', 'candidato', 'veiculos', 'presenca', 'ocorrencias', 'fila', 'perfil'];
   async function carregarLocal() {
     for (const k of CHAVES) {
       const v = await Local.ler(k, null);
@@ -192,14 +192,14 @@
   }
 
   async function baixarTudo() {
-    const [ele, per, loc, cand] = await Promise.all([
-      todos('eleitores', 'cadastrado_em'), todos('perfis', 'nome'), todos('localidades', 'ordem'),
+    const [ele, per, loc, bai, cand] = await Promise.all([
+      todos('eleitores', 'cadastrado_em'), todos('perfis', 'nome'), todos('localidades', 'ordem'), todos('bairros', 'nome'),
       S.sb.from('candidato').select('*').eq('id', 1).maybeSingle()
     ]);
     const pendentes = S.eleitores.filter((e) => e._pendente && !ele.some((x) => x.id === e.id) &&
       S.fila.some((f) => f.op === 'inserir' && f.id === e.id));
     S.eleitores = ele.concat(pendentes);
-    S.perfis = per; S.localidades = loc; ordenarLocalidades();
+    S.perfis = per; S.localidades = loc; S.bairros = bai; ordenarLocalidades();
     if (cand.data) S.candidato = cand.data;
     const eu = per.find((p) => p.id === S.perfil.id);
     if (eu) { S.perfil = eu; S.admin = eu.papel === 'admin'; }
@@ -237,7 +237,7 @@
 
   function ligarTempoReal() {
     if (!S.sb || S.canal) return;
-    const tabelas = ['eleitores', 'perfis', 'localidades', 'candidato'];
+    const tabelas = ['eleitores', 'perfis', 'localidades', 'bairros', 'candidato'];
     if (S.admin) tabelas.push('presenca', 'ocorrencias', 'veiculos');
     let canal = S.sb.channel('mudancas-' + S.perfil.id);
     tabelas.forEach((t) => {
@@ -523,6 +523,11 @@
   // ---------- cálculos ----------
   const nomePerfil = (id) => { const p = S.perfis.find((x) => x.id === id); return p ? p.nome : (S.perfil && S.perfil.id === id ? S.perfil.nome : 'alguém da equipe'); };
   const nomeLocal = (id) => { const l = S.localidades.find((x) => x.id === id); return l ? l.nome : ''; };
+  const nomeCurto = (id) => nomeLocal(id).replace(' (zona urbana)', '');
+  const bairrosDe = (locId) => S.bairros.filter((b) => b.localidade_id === locId).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const nomeBairro = (e) => { const b = e.bairro_id && S.bairros.find((x) => x.id === e.bairro_id); return b ? b.nome : (e.bairro || ''); };
+  const lugarDe = (e) => [nomeCurto(e.localidade_id), nomeBairro(e)].filter(Boolean).join(' · ');
+  const locsComBairros = () => S.localidades.filter((l) => S.bairros.some((b) => b.localidade_id === l.id));
   function contas(lista) {
     const sim = lista.filter((e) => e.intencao === 'sim');
     const casas = sim.reduce((s, e) => s + (Number(e.votantes_casa) || 0), 0);
@@ -537,7 +542,7 @@
   const meta = () => Number((S.candidato && S.candidato.meta) || 800);
   function linhaEleitor(e) {
     const sel = e.ja_votou ? '<span class="selo votou">VOTOU</span>' : `<span class="selo ${e.intencao}">${e.intencao === 'sim' ? 'SIM' : e.intencao === 'talvez' ? 'TALVEZ' : 'NÃO'}</span>`;
-    const lugar = e.zona === 'rural' ? nomeLocal(e.localidade_id) : (e.bairro || nomeLocal(e.localidade_id));
+    const lugar = lugarDe(e);
     return `<button class="item" data-eleitor="${esc(e.id)}"><div class="corpo"><div class="t">${esc(e.nome)}</div>
       <div class="s">${esc(fmtCel(e.celular))} · ${esc(lugar)}${e.votantes_casa ? ` · +${e.votantes_casa} na casa` : ''}${e._pendente ? ' · aguardando envio' : ''}</div></div>${sel}</button>`;
   }
@@ -589,6 +594,7 @@
         <div class="mini"><b>${c.talvez}</b><span>talvez</span></div>
         <div class="mini"><b>${c.votaram}</b><span>já votaram</span></div>
       </div>
+      ${locsComBairros().map(cartaoBairros).join('')}
       <div class="atalhos">
         <button class="atalho" data-ir="localidades">${icone('mapa')}Localidades e rotas</button>
         <button class="atalho" data-ir="veiculos">${icone('carro')}Veículos</button>
@@ -601,8 +607,36 @@
       </div>
       <p class="rodape">RCMsistemas · versão ${VERSAO}</p>`;
     $$('[data-ir]').forEach((b) => b.addEventListener('click', () => ir(b.dataset.ir)));
+    $$('[data-vbai]').forEach((b) => b.addEventListener('click', () => {
+      Object.assign(filtro, { busca: '', int: '', votou: '', por: '', loc: b.dataset.vloc, bai: b.dataset.vbai });
+      S.hist = []; ir('lista', null, true);
+    }));
     $('#b-exp').onclick = exportarCSV;
     $('#b-sair').onclick = sair;
+  }
+
+  // Cartão do painel com a contagem de cada bairro de uma localidade (Sede, São João do Abade…)
+  function cartaoBairros(l) {
+    const daLoc = S.eleitores.filter((e) => e.localidade_id === l.id);
+    const linhas = bairrosDe(l.id).map((b) => ({ id: String(b.id), nome: b.nome, c: contas(daLoc.filter((e) => e.bairro_id === b.id)) }));
+    const sem = daLoc.filter((e) => !e.bairro_id || !S.bairros.some((b) => b.id === e.bairro_id));
+    const tot = contas(daLoc);
+    const linha = (x) => `<button class="item" style="min-height:44px;padding:8px 12px" data-vloc="${l.id}" data-vbai="${x.id}">
+        <div class="corpo"><div class="t" style="font-size:14px">${esc(x.nome)}</div></div>
+        <span class="pequeno mudo" style="white-space:nowrap">${x.c.total} cad. · <b style="color:var(--tinta)">${x.c.estimado}</b> est.</span></button>`;
+    return `<div class="rotulo">Bairros · ${esc(nomeCurto(l.id))} <span class="mudo" style="text-transform:none;letter-spacing:0;font-weight:600">· ${tot.total} cadastros · ${tot.estimado} votos estimados</span></div>
+      <div class="lista">${linhas.map(linha).join('')}${sem.length ? `<div class="item" style="cursor:default;min-height:40px;padding:8px 12px"><div class="corpo"><div class="s">Sem bairro marcado</div></div><span class="pequeno mudo">${sem.length} cad.</span></div>` : ''}</div>`;
+  }
+
+  // ---------- mapas: botão Mapa / Satélite ----------
+  function camadasBase(mapa) {
+    const ruas = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
+    const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 19, maxNativeZoom: 18, attribution: 'Imagens de satélite © Esri' });
+    let pref = 'mapa'; try { pref = localStorage.getItem('cv-base') || 'mapa'; } catch (e) { /* ok */ }
+    (pref === 'satelite' ? sat : ruas).addTo(mapa);
+    L.control.layers({ 'Mapa': ruas, 'Satélite': sat }, null, { collapsed: false, position: 'topright' }).addTo(mapa);
+    mapa.on('baselayerchange', (ev) => { try { localStorage.setItem('cv-base', ev.name === 'Satélite' ? 'satelite' : 'mapa'); } catch (e) { /* ok */ } });
   }
 
   // ---------- localização (GPS e mapa) ----------
@@ -656,7 +690,7 @@
       return pts.length ? [pts[pts.length - 1].lat, pts[pts.length - 1].lng] : CENTRO_CURUCA;
     })();
     const mapa = L.map('mapa-escolha').setView(centro, inicio ? 17 : 14);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+    camadasBase(mapa);
     S.mapaModal = mapa;
     let marcador = null, ponto = null;
     const por = (latlng) => {
@@ -704,14 +738,12 @@
         <div id="bloco-urbano" ${f.zona === 'urbana' && urbanas.length > 1 ? '' : 'hidden'}>
           <label class="campo">Área urbana<select name="loc_urbana">${opc(urbanas, f.localidade_id)}</select></label>
         </div>
+        <div id="bloco-bairro"></div>
         <div class="grade-end">
           <label class="campo">Endereço (rua, travessa, ramal)<input name="endereco" value="${esc(f.endereco || '')}"></label>
           <label class="campo">Nº<input name="numero" value="${esc(f.numero || '')}" inputmode="numeric"></label>
         </div>
-        <div class="grade2">
-          <label class="campo">Bairro<input name="bairro" value="${esc(f.bairro || '')}"></label>
-          <label class="campo">Ponto de referência<input name="referencia" value="${esc(f.referencia || '')}"></label>
-        </div>
+        <label class="campo">Ponto de referência<input name="referencia" value="${esc(f.referencia || '')}"></label>
         <div style="font-size:13px;font-weight:600;margin-bottom:6px">Localização da casa</div>
         <div class="linha-btns">
           <button type="button" class="btn btn-tracejado" id="b-gps">${icone('pino')}<span>Pelo GPS</span></button>
@@ -733,7 +765,20 @@
       $$('[data-zona]').forEach((b) => b.classList.toggle('sel', b.dataset.zona === f.zona));
       $('#bloco-rural').hidden = f.zona !== 'rural';
       $('#bloco-urbano').hidden = !(f.zona === 'urbana' && urbanas.length > 1);
+      mostrarBairros();
     };
+    // Bairros: aparecem só quando a localidade escolhida tem bairros (Sede, São João do Abade…)
+    const locAtual = () => (f.zona === 'rural' ? Number(form.loc_rural.value) || null
+      : (urbanas.length > 1 ? Number(form.loc_urbana.value) || null : (urbanas[0] ? urbanas[0].id : null)));
+    function mostrarBairros() {
+      const lid = locAtual(), lista = bairrosDe(lid), caixa = $('#bloco-bairro');
+      if (!lista.length) { caixa.innerHTML = ''; return; }
+      if (!lista.some((b) => b.id === f.bairro_id)) f.bairro_id = null;
+      caixa.innerHTML = `<label class="campo">Bairro · ${esc(nomeCurto(lid))}<select name="bairro_id"><option value="">Escolha o bairro…</option>${lista.map((b) => `<option value="${b.id}" ${b.id === f.bairro_id ? 'selected' : ''}>${esc(b.nome)}</option>`).join('')}</select></label>`;
+      $('select[name=bairro_id]', caixa).onchange = (ev) => { f.bairro_id = Number(ev.target.value) || null; };
+    }
+    form.loc_rural.addEventListener('change', mostrarBairros);
+    form.loc_urbana.addEventListener('change', mostrarBairros);
     const marcarInt = () => $$('[data-int]').forEach((b) => { b.className = b.dataset.int === f.intencao ? 'sel-' + f.intencao : ''; });
     $$('[data-zona]').forEach((b) => b.addEventListener('click', () => { f.zona = b.dataset.zona; marcarZona(); }));
     $$('[data-int]').forEach((b) => b.addEventListener('click', () => { f.intencao = b.dataset.int; marcarInt(); }));
@@ -782,6 +827,9 @@
       } else {
         localidade_id = urbanas.length > 1 ? Number(form.loc_urbana.value) : (urbanas[0] ? urbanas[0].id : null);
       }
+      const temBairros = bairrosDe(localidade_id).length > 0;
+      const bairro_id = temBairros ? (f.bairro_id || null) : null;
+      if (temBairros && !bairro_id) return aviso('Escolha o bairro.');
       if (!form.consentimento.checked) return aviso('Marque que a pessoa autorizou o cadastro.');
 
       // celular repetido = mesma pessoa
@@ -799,7 +847,7 @@
       const dados = {
         nome, celular: cel, zona: f.zona, localidade_id,
         endereco: form.endereco.value.trim() || null, numero: form.numero.value.trim() || null,
-        bairro: form.bairro.value.trim() || null, referencia: form.referencia.value.trim() || null,
+        bairro_id, bairro: bairro_id ? (S.bairros.find((b) => b.id === bairro_id) || {}).nome || null : null, referencia: form.referencia.value.trim() || null,
         lat: f.lat || null, lng: f.lng || null, votantes_casa: f.votantes_casa || 0, intencao: f.intencao, consentimento: true
       };
       if (ed) return salvarEdicao(ed, dados);
@@ -833,7 +881,7 @@
   function telaEleitor(params) {
     const e = S.eleitores.find((x) => x.id === params.id);
     if (!e) { $('#tela').innerHTML = '<div class="vazio">Cadastro não encontrado (pode ter sido apagado).</div>'; return; }
-    const lugar = e.zona === 'rural' ? nomeLocal(e.localidade_id) : [e.bairro, nomeLocal(e.localidade_id)].filter(Boolean).join(' · ');
+    const lugar = lugarDe(e);
     $('#tela').innerHTML = `<div class="cartao">
         <h2 style="font-size:22px">${esc(e.nome)}</h2>
         <div style="margin:6px 0 12px">${e.ja_votou ? '<span class="selo votou">JÁ VOTOU</span>' : ''} <span class="selo ${e.intencao}">${e.intencao === 'sim' ? 'VAI VOTAR: SIM' : e.intencao === 'talvez' ? 'TALVEZ' : 'NÃO'}</span>${e._pendente ? ' <span class="selo offline">AGUARDANDO ENVIO</span>' : ''}</div>
@@ -876,13 +924,14 @@
   }
 
   // ---------- tela: lista ----------
-  const filtro = { busca: '', loc: '', int: '', por: '', votou: '' };
+  const filtro = { busca: '', loc: '', bai: '', int: '', por: '', votou: '' };
   function telaLista() {
     const base = S.admin ? S.eleitores : S.eleitores.filter((e) => e.cadastrado_por === S.perfil.id);
     $('#tela').innerHTML = `
       <div class="busca"><input id="i-busca" type="search" placeholder="Buscar nome, celular ou endereço" value="${esc(filtro.busca)}"></div>
       <div class="filtros">
         <select id="s-loc"><option value="">Todas as localidades</option>${S.localidades.map((l) => `<option value="${l.id}" ${String(l.id) === filtro.loc ? 'selected' : ''}>${esc(l.nome)}</option>`).join('')}</select>
+        <select id="s-bai" hidden></select>
         <select id="s-int"><option value="">Sim, talvez e não</option><option value="sim">Só Sim</option><option value="talvez">Só Talvez</option><option value="nao">Só Não</option></select>
         <select id="s-votou"><option value="">Votou ou não</option><option value="s">Já votaram</option><option value="n">Ainda não votaram</option></select>
         ${S.admin ? `<select id="s-por"><option value="">Toda a equipe</option>${S.perfis.map((p) => `<option value="${p.id}">${esc(p.nome)}</option>`).join('')}</select>` : ''}
@@ -894,12 +943,13 @@
       const q = normTxt(filtro.busca), qd = digitos(filtro.busca);
       let r = base.filter((e) => {
         if (filtro.loc && String(e.localidade_id) !== filtro.loc) return false;
+        if (filtro.bai && String(e.bairro_id) !== filtro.bai) return false;
         if (filtro.int && e.intencao !== filtro.int) return false;
         if (filtro.votou === 's' && !e.ja_votou) return false;
         if (filtro.votou === 'n' && e.ja_votou) return false;
         if (filtro.por && e.cadastrado_por !== filtro.por) return false;
         if (q) {
-          const alvo = normTxt([e.nome, e.endereco, e.bairro, e.referencia].join(' '));
+          const alvo = normTxt([e.nome, e.endereco, nomeBairro(e), e.referencia, nomeLocal(e.localidade_id)].join(' '));
           if (!alvo.includes(q) && !(qd.length >= 3 && e.celular.includes(qd))) return false;
         }
         return true;
@@ -912,7 +962,15 @@
       ligarItens($('#res'));
     };
     $('#i-busca').addEventListener('input', (ev) => { filtro.busca = ev.target.value; aplicar(); });
-    $('#s-loc').onchange = (ev) => { filtro.loc = ev.target.value; aplicar(); };
+    const montarBairros = () => {
+      const lista = filtro.loc ? bairrosDe(Number(filtro.loc)) : [], sel = $('#s-bai');
+      if (!lista.some((b) => String(b.id) === filtro.bai)) filtro.bai = '';
+      sel.hidden = !lista.length;
+      sel.innerHTML = `<option value="">Todos os bairros</option>${lista.map((b) => `<option value="${b.id}" ${String(b.id) === filtro.bai ? 'selected' : ''}>${esc(b.nome)}</option>`).join('')}`;
+    };
+    montarBairros();
+    $('#s-loc').onchange = (ev) => { filtro.loc = ev.target.value; filtro.bai = ''; montarBairros(); aplicar(); };
+    $('#s-bai').onchange = (ev) => { filtro.bai = ev.target.value; aplicar(); };
     $('#s-int').onchange = (ev) => { filtro.int = ev.target.value; aplicar(); };
     $('#s-votou').onchange = (ev) => { filtro.votou = ev.target.value; aplicar(); };
     if ($('#s-por')) $('#s-por').onchange = (ev) => { filtro.por = ev.target.value; aplicar(); };
@@ -1060,7 +1118,7 @@
   }
 
   // ---------- tela: localidades, mapa e rotas ----------
-  const rotaEstado = { loc: '', so: 'sim-nao-votou', pontos: [], veiculo: '' };
+  const rotaEstado = { loc: '', bai: '', so: 'sim-nao-votou', pontos: [], veiculo: '' };
   function centroLocalidade(l) {
     if (l.lat && l.lng) return [l.lat, l.lng];
     const pts = S.eleitores.filter((e) => e.localidade_id === l.id && e.lat);
@@ -1070,13 +1128,18 @@
   function telaLocalidades() {
     const linhas = S.localidades.map((l) => {
       const c = contas(S.eleitores.filter((e) => e.localidade_id === l.id));
-      return `<tr><td style="padding:9px 10px">${esc(l.nome)}</td><td style="text-align:right;padding:9px 6px">${c.total}</td><td style="text-align:right;padding:9px 6px">${c.estimado}</td><td style="text-align:right;padding:9px 10px">${l.eleitores_tse != null ? l.eleitores_tse : '—'}</td></tr>`;
+      const sub = bairrosDe(l.id).map((b) => {
+        const cb = contas(S.eleitores.filter((e) => e.localidade_id === l.id && e.bairro_id === b.id));
+        return `<tr style="font-size:13px;color:var(--tinta2)"><td style="padding:6px 10px 6px 26px">↳ ${esc(b.nome)}</td><td style="text-align:right;padding:6px">${cb.total}</td><td style="text-align:right;padding:6px">${cb.estimado}</td><td></td></tr>`;
+      }).join('');
+      return `<tr style="border-top:1px solid var(--linha)"><td style="padding:9px 10px;font-weight:${sub ? 700 : 400}">${esc(l.nome)}</td><td style="text-align:right;padding:9px 6px">${c.total}</td><td style="text-align:right;padding:9px 6px">${c.estimado}</td><td style="text-align:right;padding:9px 10px">${l.eleitores_tse != null ? l.eleitores_tse : '—'}</td></tr>${sub}`;
     }).join('');
     $('#tela').innerHTML = `
       <div id="mapa" class="mapa" role="region" aria-label="Mapa dos cadastros"></div>
       <div class="legenda" style="margin:-4px 2px 12px"><span><i style="background:#1E7A46"></i>Sim</span><span><i style="background:#F2B705"></i>Talvez</span><span><i style="background:#6B7280"></i>Não</span><span><i style="background:#1B3A6B"></i>Já votou</span></div>
       <div class="cartao"><h2>Organizar rota de visitas</h2>
         <label class="campo">Localidade<select id="r-loc"><option value="">Todas</option>${S.localidades.map((l) => `<option value="${l.id}">${esc(l.nome)}</option>`).join('')}</select></label>
+        <label class="campo" id="r-bai-c" hidden>Bairro<select id="r-bai"></select></label>
         <label class="campo">Quem visitar<select id="r-so">
           <option value="sim-nao-votou">Disseram Sim e ainda não votaram</option><option value="talvez">Talvez (para conversar de novo)</option><option value="todos">Todos com localização</option></select></label>
         <label class="campo">Veículo (opcional)<select id="r-vei"><option value="">—</option>${S.veiculos.map((v) => `<option value="${v.id}">${esc(rotuloVeiculo(v))}</option>`).join('')}</select></label>
@@ -1092,24 +1155,33 @@
     $('#r-loc').value = rotaEstado.loc; $('#r-so').value = rotaEstado.so; $('#r-vei').value = rotaEstado.veiculo;
     $('#b-edloc').onclick = () => ir('localidadesEditar');
     desenharMapa();
-    $('#r-loc').onchange = (e) => { rotaEstado.loc = e.target.value; desenharMapa(); };
+    const montarBai = () => {
+      const lista = rotaEstado.loc ? bairrosDe(Number(rotaEstado.loc)) : [];
+      if (!lista.some((b) => String(b.id) === rotaEstado.bai)) rotaEstado.bai = '';
+      $('#r-bai-c').hidden = !lista.length;
+      $('#r-bai').innerHTML = `<option value="">Todos os bairros</option>${lista.map((b) => `<option value="${b.id}" ${String(b.id) === rotaEstado.bai ? 'selected' : ''}>${esc(b.nome)}</option>`).join('')}`;
+    };
+    montarBai();
+    $('#r-loc').onchange = (e) => { rotaEstado.loc = e.target.value; rotaEstado.bai = ''; montarBai(); desenharMapa(); };
+    $('#r-bai').onchange = (e) => { rotaEstado.bai = e.target.value; desenharMapa(); };
     $('#r-so').onchange = (e) => { rotaEstado.so = e.target.value; };
     $('#r-vei').onchange = (e) => { rotaEstado.veiculo = e.target.value; };
     $('#b-rota').onclick = organizarRota;
     if (rotaEstado.pontos.length) mostrarRota();
   }
 
+  const noFiltroRota = (e) => e.lat && (!rotaEstado.loc || String(e.localidade_id) === rotaEstado.loc) && (!rotaEstado.bai || String(e.bairro_id) === rotaEstado.bai);
   const corDe = (e) => (e.ja_votou ? '#1B3A6B' : e.intencao === 'sim' ? '#1E7A46' : e.intencao === 'talvez' ? '#F2B705' : '#6B7280');
   function desenharMapa() {
     if (!window.L) return;
     if (S.mapa) { S.mapa.remove(); S.mapa = null; }
     const m = L.map('mapa', { zoomControl: true }).setView(CENTRO_CURUCA, 12);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
-    const pts = S.eleitores.filter((e) => e.lat && (!rotaEstado.loc || String(e.localidade_id) === rotaEstado.loc));
+    camadasBase(m);
+    const pts = S.eleitores.filter(noFiltroRota);
     const limites = [];
     pts.forEach((e) => {
       L.circleMarker([e.lat, e.lng], { radius: 7, color: '#14213D', weight: 1, fillColor: corDe(e), fillOpacity: 0.9 })
-        .addTo(m).bindPopup(`<b>${esc(e.nome)}</b><br>${esc(fmtCel(e.celular))}<br><a href="#" data-pop="${esc(e.id)}">Abrir cadastro</a>`);
+        .addTo(m).bindPopup(`<b>${esc(e.nome)}</b><br>${esc(fmtCel(e.celular))}<br>${esc(lugarDe(e))}<br><a href="#" data-pop="${esc(e.id)}">Abrir cadastro</a>`);
       limites.push([e.lat, e.lng]);
     });
     S.localidades.forEach((l) => {
@@ -1137,7 +1209,7 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   }
   function organizarRota() {
-    let alvo = S.eleitores.filter((e) => e.lat && (!rotaEstado.loc || String(e.localidade_id) === rotaEstado.loc));
+    let alvo = S.eleitores.filter(noFiltroRota);
     if (rotaEstado.so === 'sim-nao-votou') alvo = alvo.filter((e) => e.intencao === 'sim' && !e.ja_votou);
     if (rotaEstado.so === 'talvez') alvo = alvo.filter((e) => e.intencao === 'talvez');
     if (!alvo.length) return aviso('Ninguém com localização marcada nesse filtro.');
@@ -1176,20 +1248,27 @@
   }
 
   function telaLocalidadesEditar() {
-    $('#tela').innerHTML = `<p class="mudo">Confira os nomes, acrescente as que faltam e preencha quantos eleitores o TSE registra em cada uma.</p>
-      <div id="locs">${S.localidades.map((l) => `<div class="cartao" data-loc="${l.id}">
+    $('#tela').innerHTML = `<p class="mudo">Confira os nomes, acrescente as que faltam, cuide dos bairros e preencha quantos eleitores o TSE registra em cada uma.</p>
+      <div class="busca"><input id="busca-loc" type="search" placeholder="Buscar localidade (${S.localidades.length})"></div>
+      <div id="locs">${S.localidades.map((l) => `<div class="cartao" data-loc="${l.id}" data-nome="${esc(normTxt(l.nome))}">
         <label class="campo">Nome<input name="nome" value="${esc(l.nome)}"></label>
         <div class="grade2"><label class="campo">Zona<select name="zona"><option value="urbana" ${l.zona === 'urbana' ? 'selected' : ''}>Urbana</option><option value="rural" ${l.zona === 'rural' ? 'selected' : ''}>Rural</option></select></label>
         <label class="campo">Eleitores (TSE)<input name="tse" type="number" min="0" value="${l.eleitores_tse != null ? l.eleitores_tse : ''}"></label></div>
         <div class="linha-btns"><button class="btn btn-tracejado" data-gps>${icone('pino')} ${l.lat ? 'Centro marcado ✓' : 'Marcar no mapa'}</button><button class="btn btn-pri" data-salvar>Salvar</button><button class="btn btn-perigo" data-apagar>Apagar</button></div>
+        <button class="btn btn-sec btn-bloco" data-bairros style="margin-top:8px">Bairros (${bairrosDe(l.id).length})</button>
       </div>`).join('')}</div>
       <div class="cartao"><h2>Nova localidade</h2>
         <label class="campo">Nome<input id="n-nome" placeholder="Ex.: Vila de ..."></label>
         <label class="campo">Zona<select id="n-zona"><option value="rural">Rural</option><option value="urbana">Urbana</option></select></label>
         <button class="btn btn-pri btn-bloco" id="b-nova">Adicionar</button></div>`;
     const precisaNet = () => { if (!navigator.onLine) { aviso('Precisa de internet.'); return true; } return false; };
+    $('#busca-loc').addEventListener('input', (ev) => {
+      const q = normTxt(ev.target.value);
+      $$('[data-loc]').forEach((cx) => { cx.hidden = q && !cx.dataset.nome.includes(q); });
+    });
     $$('[data-loc]').forEach((cx) => {
       const id = Number(cx.dataset.loc), l = S.localidades.find((x) => x.id === id);
+      $('[data-bairros]', cx).onclick = () => modalBairros(l);
       $('[data-salvar]', cx).onclick = async () => {
         if (precisaNet()) return;
         const tse = $('[name=tse]', cx).value;
@@ -1223,6 +1302,55 @@
       ordenarLocalidades();
       await salvar('localidades'); desenhar('localidadesEditar');
     };
+  }
+
+  // Janela para cuidar dos bairros de uma localidade (acrescentar, renomear, apagar)
+  function modalBairros(l) {
+    const pintar = () => {
+      const lista = bairrosDe(l.id);
+      const m = abrirModal(`<h2>Bairros · ${esc(nomeCurto(l.id))}</h2>
+        <p class="mudo pequeno" style="margin-top:0">Os bairros aparecem no cadastro quando a pessoa escolhe ${esc(nomeCurto(l.id))}.</p>
+        <div id="lista-bai">${lista.map((b) => `<div style="display:flex;gap:8px;margin-bottom:8px" data-bai="${b.id}">
+          <input value="${esc(b.nome)}" aria-label="Nome do bairro" style="flex:1;min-width:0;height:44px;border:1px solid var(--borda);border-radius:10px;padding:0 10px;font-size:15px">
+          <button class="vei-acao" data-ok aria-label="Salvar nome"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONES.ok}</svg></button>
+          <button class="vei-acao perigo" data-del aria-label="Apagar bairro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>`).join('') || '<p class="mudo">Nenhum bairro ainda.</p>'}</div>
+        <div style="display:flex;gap:8px;margin:12px 0"><input id="novo-bai" placeholder="Novo bairro" style="flex:1;min-width:0;height:46px;border:1px solid var(--borda);border-radius:10px;padding:0 10px;font-size:15px"><button class="btn btn-pri" id="b-add-bai">Acrescentar</button></div>
+        <button class="btn btn-sec btn-bloco" data-fechar>Fechar</button>`);
+      const net = () => { if (!navigator.onLine) { aviso('Precisa de internet.'); return false; } return true; };
+      $$('[data-fechar]', m).forEach((b) => b.addEventListener('click', () => { if (S.rota === 'localidadesEditar') desenhar('localidadesEditar'); }));
+      $('#b-add-bai', m).onclick = async () => {
+        const nome = $('#novo-bai', m).value.trim().replace(/\s+/g, ' ');
+        if (!nome) return aviso('Escreva o nome do bairro.');
+        if (lista.some((b) => normTxt(b.nome) === normTxt(nome))) return aviso('Esse bairro já existe.');
+        if (!net()) return;
+        const { data, error } = await S.sb.from('bairros').insert({ localidade_id: l.id, nome }).select().single();
+        if (error) return aviso('Erro: ' + error.message);
+        if (!S.bairros.some((b) => b.id === data.id)) S.bairros.push(data);
+        await salvar('bairros'); aviso('Bairro acrescentado.'); pintar();
+      };
+      $$('[data-bai]', m).forEach((linha) => {
+        const id = Number(linha.dataset.bai), b = S.bairros.find((x) => x.id === id);
+        $('[data-ok]', linha).onclick = async () => {
+          const nome = $('input', linha).value.trim().replace(/\s+/g, ' ');
+          if (!nome || nome === b.nome) return;
+          if (!net()) return;
+          const { error } = await S.sb.from('bairros').update({ nome }).eq('id', id);
+          if (error) return aviso('Erro: ' + error.message);
+          b.nome = nome; await salvar('bairros'); aviso('Nome do bairro salvo.');
+        };
+        $('[data-del]', linha).onclick = async () => {
+          const usados = S.eleitores.filter((e) => e.bairro_id === id).length;
+          if (!net()) return;
+          if (!(await confirmar(`Apagar o bairro ${b.nome}?`, usados ? `${usados} cadastro(s) estão nesse bairro e vão ficar sem bairro marcado.` : 'Nenhum cadastro usa esse bairro.', 'Apagar', true))) return modalBairros(l);
+          const { error } = await S.sb.from('bairros').delete().eq('id', id);
+          if (error) return aviso('Erro: ' + error.message);
+          S.bairros = S.bairros.filter((x) => x.id !== id);
+          S.eleitores.forEach((e) => { if (e.bairro_id === id) e.bairro_id = null; });
+          await salvar('bairros'); await salvar('eleitores'); aviso('Bairro apagado.'); modalBairros(l);
+        };
+      });
+    };
+    pintar();
   }
 
   // ---------- tela: veículos ----------
@@ -1465,7 +1593,7 @@
   function exportarCSV() {
     const cab = ['Nome', 'Celular', 'Zona', 'Localidade', 'Endereço', 'Número', 'Bairro', 'Referência', 'Latitude', 'Longitude', 'Votam na casa', 'Intenção', 'Já votou', 'Cadastrado por', 'Cadastrado em'];
     const cel = (v) => { const s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    const linhas = S.eleitores.map((e) => [e.nome, fmtCel(e.celular), e.zona, nomeLocal(e.localidade_id), e.endereco, e.numero, e.bairro, e.referencia, e.lat, e.lng, e.votantes_casa, e.intencao, e.ja_votou ? 'sim' : 'não', nomePerfil(e.cadastrado_por), new Date(e.cadastrado_em).toLocaleString('pt-BR')].map(cel).join(';'));
+    const linhas = S.eleitores.map((e) => [e.nome, fmtCel(e.celular), e.zona, nomeLocal(e.localidade_id), e.endereco, e.numero, nomeBairro(e), e.referencia, e.lat, e.lng, e.votantes_casa, e.intencao, e.ja_votou ? 'sim' : 'não', nomePerfil(e.cadastrado_por), new Date(e.cadastrado_em).toLocaleString('pt-BR')].map(cel).join(';'));
     const blob = new Blob(['﻿' + [cab.join(';')].concat(linhas).join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     a.download = `cadastros-${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(a); a.click();

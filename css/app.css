@@ -159,3 +159,6 @@ a{color:var(--azul)}
 .vei-acao{width:44px;height:44px;border-radius:12px;border:1px solid var(--borda);background:#fff;display:grid;place-items:center;cursor:pointer;flex:none}
 .vei-acao svg{width:20px;height:20px;stroke:var(--tinta2);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .vei-acao.perigo{border-color:#F5C9A8}.vei-acao.perigo svg{stroke:#9A3412}
+.leaflet-control-layers{border-radius:12px!important;font-size:14px;font-weight:600}
+.leaflet-control-layers-base label{padding:4px 2px;min-height:30px;display:flex;align-items:center}
+.leaflet-control-layers-selector{width:18px;height:18px;margin-right:6px!important}
