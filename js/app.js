@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '1.2.0';
+  const VERSAO = '1.3.0';
   const C = window.CONFIG || {};
   const CENTRO_CURUCA = [-0.7339, -47.855];
 
@@ -589,12 +589,8 @@
         <p class="mudo pequeno" style="margin:10px 0 0">Estimado = quem disse Sim + as pessoas que votam na casa delas. Pode variar para mais ou para menos.</p>
         ${pendEquipe ? `<p class="mudo pequeno" style="margin:6px 0 0;color:#9A3412">${pendEquipe} cadastro(s) da equipe ainda sem internet para subir.</p>` : ''}
       </div>
-      <div class="grade3" style="margin-bottom:12px">
-        <div class="mini"><b>${c.total}</b><span>cadastros</span></div>
-        <div class="mini"><b>${c.talvez}</b><span>talvez</span></div>
-        <div class="mini"><b>${c.votaram}</b><span>já votaram</span></div>
-      </div>
-      ${locsComBairros().map(cartaoBairros).join('')}
+      <div class="cartao" id="cartao-rosca"></div>
+      <button class="btn btn-pri btn-cadastrar" id="b-cad-grande">${icone('mais')} Cadastrar eleitor</button>
       <div class="atalhos">
         <button class="atalho" data-ir="localidades">${icone('mapa')}Localidades e rotas</button>
         <button class="atalho" data-ir="veiculos">${icone('carro')}Veículos</button>
@@ -607,25 +603,78 @@
       </div>
       <p class="rodape">RCMsistemas · versão ${VERSAO}</p>`;
     $$('[data-ir]').forEach((b) => b.addEventListener('click', () => ir(b.dataset.ir)));
-    $$('[data-vbai]').forEach((b) => b.addEventListener('click', () => {
-      Object.assign(filtro, { busca: '', int: '', votou: '', por: '', loc: b.dataset.vloc, bai: b.dataset.vbai });
-      S.hist = []; ir('lista', null, true);
-    }));
+    $('#b-cad-grande').onclick = () => ir('cadastro');
+    desenharRosca();
     $('#b-exp').onclick = exportarCSV;
     $('#b-sair').onclick = sair;
   }
 
-  // Cartão do painel com a contagem de cada bairro de uma localidade (Sede, São João do Abade…)
-  function cartaoBairros(l) {
-    const daLoc = S.eleitores.filter((e) => e.localidade_id === l.id);
-    const linhas = bairrosDe(l.id).map((b) => ({ id: String(b.id), nome: b.nome, c: contas(daLoc.filter((e) => e.bairro_id === b.id)) }));
-    const sem = daLoc.filter((e) => !e.bairro_id || !S.bairros.some((b) => b.id === e.bairro_id));
-    const tot = contas(daLoc);
-    const linha = (x) => `<button class="item" style="min-height:44px;padding:8px 12px" data-vloc="${l.id}" data-vbai="${x.id}">
-        <div class="corpo"><div class="t" style="font-size:14px">${esc(x.nome)}</div></div>
-        <span class="pequeno mudo" style="white-space:nowrap">${x.c.total} cad. · <b style="color:var(--tinta)">${x.c.estimado}</b> est.</span></button>`;
-    return `<div class="rotulo">Bairros · ${esc(nomeCurto(l.id))} <span class="mudo" style="text-transform:none;letter-spacing:0;font-weight:600">· ${tot.total} cadastros · ${tot.estimado} votos estimados</span></div>
-      <div class="lista">${linhas.map(linha).join('')}${sem.length ? `<div class="item" style="cursor:default;min-height:40px;padding:8px 12px"><div class="corpo"><div class="s">Sem bairro marcado</div></div><span class="pequeno mudo">${sem.length} cad.</span></div>` : ''}</div>`;
+  // ---------- gráfico de rosca do painel (atualiza sozinho a cada cadastro) ----------
+  const CORES_ROSCA = ['#1B3A6B', '#378ADD', '#1D9E75', '#EF9F27', '#D85A30', '#7F77DD', '#D4537E', '#639922', '#0F6E56', '#BA7517', '#993C1D', '#534AB7'];
+  let visaoRosca = 'tudo';
+  function fatiasRosca() {
+    const est = (lista) => contas(lista).estimado;
+    const sede = S.localidades.find((l) => l.zona === 'urbana' && bairrosDe(l.id).length) || S.localidades.find((l) => l.zona === 'urbana');
+    const vilas = S.localidades.filter((l) => l.zona === 'rural' && bairrosDe(l.id).length);
+    const interiores = S.localidades.filter((l) => l.zona === 'rural' && !bairrosDe(l.id).length);
+    const porBairro = (l) => {
+      const daLoc = S.eleitores.filter((e) => e.localidade_id === l.id);
+      const f = bairrosDe(l.id).map((b) => ({ nome: b.nome, valor: est(daLoc.filter((e) => e.bairro_id === b.id)), loc: l.id, bai: b.id }));
+      const sem = est(daLoc.filter((e) => !e.bairro_id));
+      if (sem) f.push({ nome: 'Sem bairro', valor: sem, loc: l.id });
+      return f;
+    };
+    let fatias = [];
+    if (visaoRosca === 'cidade' && sede) fatias = porBairro(sede);
+    else if (visaoRosca.startsWith('vila:')) { const l = vilas.find((x) => 'vila:' + x.id === visaoRosca); if (l) fatias = porBairro(l); }
+    else if (visaoRosca === 'interiores') fatias = interiores.map((l) => ({ nome: l.nome, valor: est(S.eleitores.filter((e) => e.localidade_id === l.id)), loc: l.id }));
+    else {
+      if (sede) fatias.push({ nome: 'Cidade (Sede)', valor: est(S.eleitores.filter((e) => e.localidade_id === sede.id)), loc: sede.id });
+      vilas.forEach((l) => fatias.push({ nome: nomeCurto(l.id), valor: est(S.eleitores.filter((e) => e.localidade_id === l.id)), loc: l.id }));
+      fatias.push({ nome: 'Interiores', valor: est(S.eleitores.filter((e) => interiores.some((l) => l.id === e.localidade_id))), visao: 'interiores' });
+    }
+    fatias = fatias.filter((x) => x.valor > 0).sort((a, b) => b.valor - a.valor);
+    if (fatias.length > 10) {
+      const resto = fatias.slice(9);
+      fatias = fatias.slice(0, 9).concat([{ nome: `Outros (${resto.length})`, valor: resto.reduce((t, x) => t + x.valor, 0), outros: true }]);
+    }
+    fatias.forEach((x, i) => { x.cor = x.outros ? '#878787' : CORES_ROSCA[i % CORES_ROSCA.length]; });
+    return fatias;
+  }
+  function desenharRosca() {
+    const caixa = $('#cartao-rosca'); if (!caixa) return;
+    const c = contas(S.eleitores), m = meta(), fatias = fatiasRosca();
+    const totalVisao = fatias.reduce((t, x) => t + x.valor, 0);
+    const base = Math.max(m, c.estimado);           // a rosca inteira = meta (ou o total, se passar da meta)
+    const R = 15.915, C = 2 * Math.PI * R;         // circunferência = 100
+    let acum = 0;
+    const arcos = fatias.map((x) => {
+      const tam = (x.valor / base) * 100; const arco = `<circle cx="21" cy="21" r="${R}" fill="none" stroke="${x.cor}" stroke-width="6" stroke-dasharray="${tam} ${100 - tam}" stroke-dashoffset="${25 - acum}"><title>${esc(x.nome)}: ${x.valor}</title></circle>`;
+      acum += tam; return arco;
+    }).join('');
+    const vilas = S.localidades.filter((l) => l.zona === 'rural' && bairrosDe(l.id).length);
+    const abas = [['tudo', 'Tudo'], ['cidade', 'Cidade']].concat(vilas.map((l) => ['vila:' + l.id, nomeCurto(l.id).replace('São João do ', '')]), [['interiores', 'Interiores']]);
+    const pctMeta = Math.round((c.estimado / m) * 100);
+    caixa.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:14px;color:var(--tinta2)">De onde vêm os votos</b><span class="mudo pequeno">votos estimados</span></div>
+      <div class="rosca-caixa">
+        <svg width="170" height="170" viewBox="0 0 42 42" role="img" aria-label="Gráfico de rosca dos votos estimados">
+          <circle cx="21" cy="21" r="${R}" fill="none" stroke="#E3E8F1" stroke-width="6"></circle>${arcos}
+          <text x="21" y="21.5" text-anchor="middle" style="font-family:'Bebas Neue',sans-serif;font-size:10px;fill:#14213D">${c.estimado}</text>
+          <text x="21" y="27" text-anchor="middle" style="font-size:3.2px;fill:#4A5672;font-weight:700">${pctMeta}% de ${m}</text>
+        </svg>
+        <div class="rosca-leg">${fatias.length ? fatias.map((x, i) => `<button data-f="${i}"><i style="background:${x.cor}"></i><span>${esc(x.nome)}</span><span class="v">${x.valor} · ${totalVisao ? Math.round((x.valor / totalVisao) * 100) : 0}%</span></button>`).join('')
+          : '<p class="mudo" style="margin:0">Ainda não há votos estimados aqui. Eles aparecem conforme os cadastros forem feitos.</p>'}</div>
+      </div>
+      <div class="abas">${abas.map(([v, t]) => `<button data-visao="${v}" class="${v === visaoRosca ? 'sel' : ''}">${esc(t)}</button>`).join('')}</div>
+      <p class="mudo pequeno" style="margin:10px 0 0">${c.total} cadastros · ${c.talvez} talvez · ${c.votaram} já votaram</p>`;
+    $$('[data-visao]', caixa).forEach((b) => b.onclick = () => { visaoRosca = b.dataset.visao; desenharRosca(); });
+    $$('[data-f]', caixa).forEach((b) => b.onclick = () => {
+      const x = fatias[Number(b.dataset.f)];
+      if (x.visao) { visaoRosca = x.visao; return desenharRosca(); }
+      if (x.outros || !x.loc) return;
+      Object.assign(filtro, { busca: '', int: '', votou: '', por: '', loc: String(x.loc), bai: x.bai ? String(x.bai) : '' });
+      S.hist = []; ir('lista', null, true);
+    });
   }
 
   // ---------- mapas: botão Mapa / Satélite ----------
@@ -722,27 +771,22 @@
   function telaCadastro(params) {
     const ed = params.editar ? S.eleitores.find((e) => e.id === params.editar) : null;
     if (params.editar && !S.admin) { voltar(); return modalBloqueado('alterar um cadastro', ed); }
-    const urbanas = S.localidades.filter((l) => l.zona === 'urbana');
-    const rurais = S.localidades.filter((l) => l.zona === 'rural');
-    const f = ed ? Object.assign({}, ed) : { zona: 'urbana', votantes_casa: 0, intencao: 'sim', consentimento: false, localidade_id: urbanas[0] ? urbanas[0].id : null };
-    const opc = (lista, sel) => lista.map((l) => `<option value="${l.id}" ${l.id === sel ? 'selected' : ''}>${esc(l.nome)}</option>`).join('');
+    const f = ed ? Object.assign({}, ed) : { zona: null, votantes_casa: 0, intencao: 'sim', consentimento: false, localidade_id: null, bairro_id: null };
+    const enderecoInicial = ed ? [ed.endereco, ed.numero].filter(Boolean).join(', ') : '';
+    const rotuloInicial = ed ? (ed.bairro_id ? nomeBairro(ed) : nomeCurto(ed.localidade_id)) : '';
 
     $('#tela').innerHTML = `<form id="f-cad" novalidate>
-      <div class="alternar"><button type="button" data-zona="urbana">Zona urbana</button><button type="button" data-zona="rural">Zona rural</button></div>
       <div class="cartao">
         <label class="campo">Nome completo<input name="nome" value="${esc(f.nome || '')}" autocomplete="off" required></label>
         <label class="campo">Celular (é ele que diferencia uma pessoa da outra)<input name="celular" type="tel" inputmode="tel" value="${esc(f.celular ? fmtCel(f.celular) : '')}" placeholder="(91) 9 0000-0000" required></label>
-        <div id="bloco-rural" ${f.zona === 'rural' ? '' : 'hidden'}>
-          <label class="campo">Localidade / interior / vila<select name="loc_rural"><option value="">Escolha…</option>${opc(rurais, f.localidade_id)}</select></label>
-        </div>
-        <div id="bloco-urbano" ${f.zona === 'urbana' && urbanas.length > 1 ? '' : 'hidden'}>
-          <label class="campo">Área urbana<select name="loc_urbana">${opc(urbanas, f.localidade_id)}</select></label>
+        <label class="campo">Endereço<input name="endereco" value="${esc(enderecoInicial)}" placeholder="Rua Lauro Sodré, 80" autocomplete="off"></label>
+        <div class="campo ac" style="position:relative">
+          <label for="ac-local">Bairro / interior</label>
+          <input id="ac-local" value="${esc(rotuloInicial)}" placeholder="Digite as primeiras letras" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ac-lista">
+          <div id="ac-escolha" class="ac-escolha" hidden></div>
+          <div id="ac-lista" class="ac-lista" role="listbox" hidden></div>
         </div>
         <div id="bloco-bairro"></div>
-        <div class="grade-end">
-          <label class="campo">Endereço (rua, travessa, ramal)<input name="endereco" value="${esc(f.endereco || '')}"></label>
-          <label class="campo">Nº<input name="numero" value="${esc(f.numero || '')}" inputmode="numeric"></label>
-        </div>
         <label class="campo">Ponto de referência<input name="referencia" value="${esc(f.referencia || '')}"></label>
         <div style="font-size:13px;font-weight:600;margin-bottom:6px">Localização da casa</div>
         <div class="linha-btns">
@@ -761,28 +805,71 @@
       </div></form>`;
 
     const form = $('#f-cad');
-    const marcarZona = () => {
-      $$('[data-zona]').forEach((b) => b.classList.toggle('sel', b.dataset.zona === f.zona));
-      $('#bloco-rural').hidden = f.zona !== 'rural';
-      $('#bloco-urbano').hidden = !(f.zona === 'urbana' && urbanas.length > 1);
-      mostrarBairros();
+    // ----- Bairro / interior: um campo só que sugere ao digitar -----
+    const opcoesLugar = () => {
+      const lista = [];
+      S.bairros.forEach((b) => {
+        const l = S.localidades.find((x) => x.id === b.localidade_id); if (!l) return;
+        lista.push({ chave: 'b' + b.id, nome: b.nome, etiqueta: l.zona === 'urbana' ? 'bairro · cidade' : 'bairro · ' + nomeCurto(l.id).replace('São João do ', ''), classe: l.zona === 'urbana' ? 'tag-cidade' : 'tag-vila', loc: l, bairro_id: b.id });
+      });
+      S.localidades.forEach((l) => lista.push({ chave: 'l' + l.id, nome: nomeCurto(l.id), etiqueta: l.zona === 'urbana' ? 'cidade' : 'interior', classe: l.zona === 'urbana' ? 'tag-cidade' : 'tag-interior', loc: l, bairro_id: null }));
+      return lista;
     };
-    // Bairros: aparecem só quando a localidade escolhida tem bairros (Sede, São João do Abade…)
-    const locAtual = () => (f.zona === 'rural' ? Number(form.loc_rural.value) || null
-      : (urbanas.length > 1 ? Number(form.loc_urbana.value) || null : (urbanas[0] ? urbanas[0].id : null)));
-    function mostrarBairros() {
-      const lid = locAtual(), lista = bairrosDe(lid), caixa = $('#bloco-bairro');
-      if (!lista.length) { caixa.innerHTML = ''; return; }
-      if (!lista.some((b) => b.id === f.bairro_id)) f.bairro_id = null;
-      caixa.innerHTML = `<label class="campo">Bairro · ${esc(nomeCurto(lid))}<select name="bairro_id"><option value="">Escolha o bairro…</option>${lista.map((b) => `<option value="${b.id}" ${b.id === f.bairro_id ? 'selected' : ''}>${esc(b.nome)}</option>`).join('')}</select></label>`;
-      $('select[name=bairro_id]', caixa).onchange = (ev) => { f.bairro_id = Number(ev.target.value) || null; };
+    const inp = $('#ac-local'), listaEl = $('#ac-lista'), escolhaEl = $('#ac-escolha');
+    let sugestoes = [], marcada = -1;
+    const negrito = (nome, q) => {
+      const i = normTxt(nome).indexOf(q);
+      return i < 0 || !q ? esc(nome) : esc(nome.slice(0, i)) + '<b>' + esc(nome.slice(i, i + q.length)) + '</b>' + esc(nome.slice(i + q.length));
+    };
+    function fecharLista() { listaEl.hidden = true; inp.setAttribute('aria-expanded', 'false'); marcada = -1; }
+    function mostrarEscolha() {
+      if (!f.localidade_id) { escolhaEl.hidden = true; return; }
+      const l = S.localidades.find((x) => x.id === f.localidade_id);
+      const b = f.bairro_id && S.bairros.find((x) => x.id === f.bairro_id);
+      escolhaEl.hidden = false;
+      escolhaEl.textContent = b ? `${b.nome} · ${l.zona === 'urbana' ? 'bairro da cidade' : 'bairro de ' + nomeCurto(l.id)}` : `${nomeCurto(l.id)} · ${l.zona === 'urbana' ? 'cidade' : 'interior'}`;
     }
-    form.loc_rural.addEventListener('change', mostrarBairros);
-    form.loc_urbana.addEventListener('change', mostrarBairros);
+    function sugerir() {
+      const q = normTxt(inp.value);
+      if (!q) { fecharLista(); return; }
+      const todos = opcoesLugar();
+      const comeca = todos.filter((o) => normTxt(o.nome).startsWith(q) || normTxt(o.nome).split(/[\s—-]+/).some((p) => p.startsWith(q)));
+      const contem = todos.filter((o) => !comeca.includes(o) && normTxt(o.nome).includes(q));
+      sugestoes = comeca.concat(contem).slice(0, 8);
+      marcada = sugestoes.length ? 0 : -1;
+      listaEl.innerHTML = sugestoes.length ? sugestoes.map((o, i) => `<button type="button" class="ac-item${i === marcada ? ' marcada' : ''}" role="option" data-i="${i}"><span>${negrito(o.nome, q)}</span><span class="ac-tag ${o.classe}">${esc(o.etiqueta)}</span></button>`).join('')
+        : '<div class="ac-vazio">Nada encontrado. Confira o nome ou peça ao administrador para cadastrar.</div>';
+      listaEl.hidden = false; inp.setAttribute('aria-expanded', 'true');
+      $$('.ac-item', listaEl).forEach((b) => b.addEventListener('mousedown', (ev) => { ev.preventDefault(); escolher(sugestoes[Number(b.dataset.i)]); }));
+    }
+    function escolher(o) {
+      if (!o) return;
+      f.localidade_id = o.loc.id; f.zona = o.loc.zona; f.bairro_id = o.bairro_id;
+      inp.value = o.nome; fecharLista(); mostrarEscolha(); mostrarBairros();
+    }
+    inp.addEventListener('input', () => { f.localidade_id = null; f.bairro_id = null; f.zona = null; mostrarEscolha(); mostrarBairros(); sugerir(); });
+    inp.addEventListener('focus', () => { if (!f.localidade_id && inp.value) sugerir(); });
+    inp.addEventListener('click', () => { if (!f.localidade_id && inp.value && listaEl.hidden) sugerir(); });
+    inp.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== inp) fecharLista(); }, 150));
+    inp.addEventListener('keydown', (ev) => {
+      if (listaEl.hidden || !sugestoes.length) return;
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault(); marcada = (marcada + (ev.key === 'ArrowDown' ? 1 : -1) + sugestoes.length) % sugestoes.length;
+        $$('.ac-item', listaEl).forEach((b, i) => b.classList.toggle('marcada', i === marcada));
+      } else if (ev.key === 'Enter') { ev.preventDefault(); escolher(sugestoes[marcada]); }
+      else if (ev.key === 'Escape') fecharLista();
+    });
+    // Interior com bairros (ex.: São João do Abade) escolhido sem bairro: aparece a lista dos bairros dele
+    function mostrarBairros() {
+      const caixa = $('#bloco-bairro'), lista = bairrosDe(f.localidade_id);
+      if (!f.localidade_id || !lista.length || f.bairro_id) { caixa.innerHTML = ''; return; }
+      caixa.innerHTML = `<label class="campo">Bairro de ${esc(nomeCurto(f.localidade_id))}<select name="bairro_id"><option value="">Escolha o bairro…</option>${lista.map((b) => `<option value="${b.id}">${esc(b.nome)}</option>`).join('')}</select></label>`;
+      $('select[name=bairro_id]', caixa).onchange = (ev) => { f.bairro_id = Number(ev.target.value) || null; mostrarEscolha(); };
+    }
+    mostrarEscolha();
     const marcarInt = () => $$('[data-int]').forEach((b) => { b.className = b.dataset.int === f.intencao ? 'sel-' + f.intencao : ''; });
-    $$('[data-zona]').forEach((b) => b.addEventListener('click', () => { f.zona = b.dataset.zona; marcarZona(); }));
     $$('[data-int]').forEach((b) => b.addEventListener('click', () => { f.intencao = b.dataset.int; marcarInt(); }));
-    marcarZona(); marcarInt();
+    marcarInt();
     const n = $('#n-casa');
     $('#b-menos').onclick = () => { f.votantes_casa = Math.max(0, (f.votantes_casa || 0) - 1); n.textContent = f.votantes_casa; };
     $('#b-mais').onclick = () => { f.votantes_casa = Math.min(30, (f.votantes_casa || 0) + 1); n.textContent = f.votantes_casa; };
@@ -820,16 +907,11 @@
       const cel = normCel(form.celular.value);
       if (nome.length < 3) return aviso('Escreva o nome da pessoa.');
       if (cel.length < 10 || cel.length > 11) return aviso('Confira o celular: DDD + número (ex.: 91 9 8888-7777).');
-      let localidade_id = null;
-      if (f.zona === 'rural') {
-        localidade_id = Number(form.loc_rural.value) || null;
-        if (!localidade_id) return aviso('Escolha a localidade (interior/vila).');
-      } else {
-        localidade_id = urbanas.length > 1 ? Number(form.loc_urbana.value) : (urbanas[0] ? urbanas[0].id : null);
-      }
+      const localidade_id = f.localidade_id;
+      if (!localidade_id) { inp.focus(); return aviso('Em "Bairro / interior", digite e toque no nome certo da lista.'); }
       const temBairros = bairrosDe(localidade_id).length > 0;
       const bairro_id = temBairros ? (f.bairro_id || null) : null;
-      if (temBairros && !bairro_id) return aviso('Escolha o bairro.');
+      if (temBairros && !bairro_id) return aviso(`Escolha o bairro de ${nomeCurto(localidade_id)}.`);
       if (!form.consentimento.checked) return aviso('Marque que a pessoa autorizou o cadastro.');
 
       // celular repetido = mesma pessoa
@@ -846,7 +928,7 @@
       }
       const dados = {
         nome, celular: cel, zona: f.zona, localidade_id,
-        endereco: form.endereco.value.trim() || null, numero: form.numero.value.trim() || null,
+        endereco: form.endereco.value.trim().replace(/\s+/g, ' ') || null, numero: null,
         bairro_id, bairro: bairro_id ? (S.bairros.find((b) => b.id === bairro_id) || {}).nome || null : null, referencia: form.referencia.value.trim() || null,
         lat: f.lat || null, lng: f.lng || null, votantes_casa: f.votantes_casa || 0, intencao: f.intencao, consentimento: true
       };

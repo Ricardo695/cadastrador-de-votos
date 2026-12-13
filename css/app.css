@@ -162,3 +162,23 @@ a{color:var(--azul)}
 .leaflet-control-layers{border-radius:12px!important;font-size:14px;font-weight:600}
 .leaflet-control-layers-base label{padding:4px 2px;min-height:30px;display:flex;align-items:center}
 .leaflet-control-layers-selector{width:18px;height:18px;margin-right:6px!important}
+.ac-lista{position:absolute;left:0;right:0;top:100%;z-index:30;background:#fff;border:1px solid #D5DCE8;border-radius:12px;box-shadow:0 10px 24px rgba(20,33,61,.16);overflow:hidden;margin-top:4px}
+.ac-item{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:46px;padding:8px 12px;border:0;border-bottom:1px solid var(--linha);background:#fff;font-size:15px;font-weight:400;text-align:left;cursor:pointer}
+.ac-item:last-child{border-bottom:0}
+.ac-item.marcada,.ac-item:hover{background:var(--azul-claro)}
+.ac-item b{font-weight:800;color:var(--azul)}
+.ac-tag{font-size:11px;font-weight:700;border-radius:6px;padding:2px 8px;white-space:nowrap}
+.tag-cidade{background:#E6F1FB;color:#0C447C}.tag-vila{background:#E1F5EE;color:#085041}.tag-interior{background:#FAEEDA;color:#633806}
+.ac-vazio{padding:12px;font-size:13px;color:var(--cinza);font-weight:400}
+.ac-escolha{margin-top:6px;font-size:13px;font-weight:700;color:#1E5B37;background:var(--verde-claro);border-radius:8px;padding:6px 10px}
+.rosca-caixa{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:6px}
+.rosca-caixa svg{flex:none}
+.rosca-leg{flex:1;min-width:180px;display:flex;flex-direction:column;gap:2px}
+.rosca-leg button{display:flex;align-items:center;gap:8px;border:0;background:none;padding:6px 4px;border-radius:8px;font-size:13px;text-align:left;cursor:pointer;width:100%}
+.rosca-leg button:hover{background:var(--fundo)}
+.rosca-leg i{width:12px;height:12px;border-radius:3px;flex:none}
+.rosca-leg .v{margin-left:auto;font-weight:700;white-space:nowrap}
+.abas{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.abas button{min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--borda);background:#fff;font-weight:700;font-size:13px;cursor:pointer}
+.abas button.sel{background:var(--azul);border-color:var(--azul);color:#fff}
+.btn-cadastrar{width:100%;min-height:62px;font-size:19px;margin:2px 0 14px}
