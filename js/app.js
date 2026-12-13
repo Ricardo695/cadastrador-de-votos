@@ -1,0 +1,1288 @@
+/* =====================================================================
+   CADASTRADOR DE VOTOS — Eleição do Conselho Tutelar 2027 · Curuçá/PA
+   Controle interno da campanha. RCMsistemas.
+   ===================================================================== */
+(function () {
+  'use strict';
+
+  const VERSAO = '1.0.0';
+  const C = window.CONFIG || {};
+  const CENTRO_CURUCA = [-0.7339, -47.855];
+
+  // ---------- utilidades ----------
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const digitos = (s) => String(s || '').replace(/\D/g, '');
+  function normCel(s) { let d = digitos(s); if (d.length > 11 && d.startsWith('55')) d = d.slice(2); return d; }
+  function fmtCel(s) {
+    const d = normCel(s);
+    if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 3)} ${d.slice(3, 7)}-${d.slice(7)}`;
+    if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+    return d;
+  }
+  const normTxt = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  function novoId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16); });
+  }
+  function dataHora(iso) {
+    if (!iso) return '';
+    const d = new Date(iso), hoje = new Date();
+    const h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    if (d.toDateString() === hoje.toDateString()) return `hoje, ${h}`;
+    const ontem = new Date(hoje); ontem.setDate(hoje.getDate() - 1);
+    if (d.toDateString() === ontem.toDateString()) return `ontem, ${h}`;
+    return `${d.toLocaleDateString('pt-BR')} ${h}`;
+  }
+  const telLink = (t) => 'tel:+55' + normCel(t);
+  const zapLink = (t) => 'https://wa.me/55' + normCel(t);
+  const mapsPonto = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  const ICONES = {
+    casa: '<path d="M3 11l9-7 9 7v9H5v-9"/><path d="M10 20v-5h4v5"/>',
+    mais: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+    lista: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    mapa: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/>',
+    equipe: '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 6"/>',
+    pessoa: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    carro: '<path d="M3 13l2-6h14l2 6v5H3zM3 13h18"/><circle cx="7" cy="18" r="1.5"/><circle cx="17" cy="18" r="1.5"/>',
+    livro: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 5v16"/>',
+    baixar: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+    pino: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+    cadeado: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    fone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+    sair: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
+    local: '<path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"/>',
+    ok: '<path d="M5 12.5l4 4 10-10"/>',
+    sinc: '<path d="M20 11a8 8 0 0 0-14-5l-2 2M4 13a8 8 0 0 0 14 5l2-2M4 4v4h4M20 20v-4h-4"/>'
+  };
+  const icone = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[n] || ''}</svg>`;
+
+  // ---------- estado ----------
+  const S = {
+    sb: null, perfil: null, admin: false,
+    eleitores: [], perfis: [], localidades: [], candidato: null,
+    veiculos: [], presenca: [], ocorrencias: [], fila: [],
+    online: navigator.onLine, sincronizando: false,
+    rota: null, params: null, hist: [], canal: null, pulso: null, mapa: null, ecaCarregado: false
+  };
+
+  const CHAVES = ['eleitores', 'perfis', 'localidades', 'candidato', 'veiculos', 'presenca', 'ocorrencias', 'fila', 'perfil'];
+  async function carregarLocal() {
+    for (const k of CHAVES) {
+      const v = await Local.ler(k, null);
+      if (v !== null) S[k] = v;
+    }
+    S.admin = !!(S.perfil && S.perfil.papel === 'admin');
+  }
+  const salvar = (k) => Local.gravar(k, S[k]).catch((e) => console.warn('gravar', k, e));
+
+  // ---------- avisos e modais ----------
+  let avisoTimer = null;
+  function aviso(msg, ms) {
+    const el = $('#aviso'); el.textContent = msg; el.hidden = false;
+    clearTimeout(avisoTimer); avisoTimer = setTimeout(() => { el.hidden = true; }, ms || 3500);
+  }
+  function abrirModal(html, classe) {
+    const m = $('#modal');
+    m.innerHTML = `<div class="modal-caixa ${classe || ''}" role="dialog" aria-modal="true">${html}</div>`;
+    m.hidden = false;
+    m.onclick = (e) => { if (e.target === m) fecharModal(); };
+    $$('[data-fechar]', m).forEach((b) => b.addEventListener('click', fecharModal));
+    return m;
+  }
+  function fecharModal() { const m = $('#modal'); m.hidden = true; m.innerHTML = ''; }
+  function confirmar(titulo, texto, rotuloSim, perigo) {
+    return new Promise((ok) => {
+      const m = abrirModal(`<h2>${esc(titulo)}</h2><p class="mudo">${esc(texto)}</p>
+        <div class="linha-btns"><button class="btn btn-sec" data-n>Cancelar</button>
+        <button class="btn ${perigo ? 'btn-perigo' : 'btn-pri'}" data-s>${esc(rotuloSim || 'Confirmar')}</button></div>`);
+      $('[data-n]', m).onclick = () => { fecharModal(); ok(false); };
+      $('[data-s]', m).onclick = () => { fecharModal(); ok(true); };
+    });
+  }
+  const telefoneAdmin = () => (S.candidato && S.candidato.telefone) || C.TELEFONE_ADMIN || '';
+
+  function modalBloqueado(acao, eleitor) {
+    const tel = telefoneAdmin();
+    abrirModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#1B3A6B" stroke-width="2" aria-hidden="true">${ICONES.cadeado}</svg>
+        <h2 style="margin:0">Alteração bloqueada</h2></div>
+      <p class="mudo" style="font-size:15px">Você não tem permissão para ${esc(acao)}. Para qualquer mudança, entre em contato com o administrador:</p>
+      <a class="btn btn-ok btn-bloco" href="${telLink(tel)}" style="font-size:19px;margin:6px 0 10px">${icone('fone')} ${esc(tel)}</a>
+      <a class="btn btn-sec btn-bloco" href="${zapLink(tel)}" target="_blank" rel="noopener">Chamar no WhatsApp</a>
+      <p class="mudo pequeno" style="margin-top:12px">A tentativa fica registrada para o administrador.</p>
+      <button class="btn btn-sec btn-bloco" data-fechar style="margin-top:6px">Fechar</button>`, 'alerta-topo');
+    registrarOcorrencia(acao, eleitor ? eleitor.id : null, eleitor ? eleitor.nome : '');
+  }
+
+  // ---------- conexão e sincronização ----------
+  function ehErroDeRede(err) {
+    if (!navigator.onLine) return true;
+    const m = String((err && (err.message || err)) || '');
+    return /fetch|network|load failed|timeout|offline|ECONN/i.test(m);
+  }
+
+  function status() {
+    const meus = S.fila.filter((f) => S.perfil && f.usuario === S.perfil.id).length;
+    const chip = $('#topo-status');
+    if (chip) {
+      chip.classList.toggle('off', !S.online);
+      chip.textContent = !S.online ? 'SEM INTERNET' : S.sincronizando ? 'Atualizando…' : 'ON-LINE';
+    }
+    const barra = $('#barra-sinc');
+    if (barra) {
+      barra.hidden = !S.perfil || meus === 0;
+      barra.textContent = meus === 1 ? '1 cadastro aguardando internet para subir'
+        : `${meus} cadastros aguardando internet para subir`;
+    }
+  }
+
+  async function todos(tabela, ordem) {
+    const lote = 1000; let de = 0; const saida = [];
+    for (;;) {
+      let q = S.sb.from(tabela).select('*').range(de, de + lote - 1);
+      if (ordem) q = q.order(ordem, { ascending: true });
+      const { data, error } = await q;
+      if (error) throw error;
+      saida.push(...data);
+      if (data.length < lote) break;
+      de += lote;
+    }
+    return saida;
+  }
+
+  async function enviarFila() {
+    if (!S.perfil) return;
+    const restantes = [];
+    let parar = false;
+    for (const item of S.fila) {
+      if (parar || item.usuario !== S.perfil.id) { restantes.push(item); continue; }
+      let error = null;
+      try {
+        if (item.op === 'inserir') {
+          const linha = Object.assign({}, item.dados); delete linha._pendente;
+          ({ error } = await S.sb.from('eleitores').insert(linha));
+          if (error && error.code === '23505') error = null; // já tinha subido antes
+        } else if (item.op === 'votou') {
+          ({ error } = await S.sb.rpc('marcar_votou', { p_id: item.id, p_valor: item.valor }));
+        } else if (item.op === 'ocorrencia') {
+          ({ error } = await S.sb.from('ocorrencias').insert(item.dados));
+        }
+      } catch (e) { error = e; }
+      if (error) {
+        if (ehErroDeRede(error)) { parar = true; restantes.push(item); }
+        else {
+          console.warn('Falha ao enviar', item, error);
+          item.tentativas = (item.tentativas || 0) + 1; item.erro = error.message || String(error);
+          if (item.tentativas < 5) restantes.push(item);
+          else aviso('Um envio foi recusado pelo servidor: ' + item.erro, 6000);
+        }
+      }
+    }
+    S.fila = restantes; await salvar('fila');
+  }
+
+  async function baixarTudo() {
+    const [ele, per, loc, cand] = await Promise.all([
+      todos('eleitores', 'cadastrado_em'), todos('perfis', 'nome'), todos('localidades', 'ordem'),
+      S.sb.from('candidato').select('*').eq('id', 1).maybeSingle()
+    ]);
+    const pendentes = S.eleitores.filter((e) => e._pendente && !ele.some((x) => x.id === e.id) &&
+      S.fila.some((f) => f.op === 'inserir' && f.id === e.id));
+    S.eleitores = ele.concat(pendentes);
+    S.perfis = per; S.localidades = loc;
+    if (cand.data) S.candidato = cand.data;
+    const eu = per.find((p) => p.id === S.perfil.id);
+    if (eu) { S.perfil = eu; S.admin = eu.papel === 'admin'; }
+    if (S.admin) {
+      const [vei, pres, oco] = await Promise.all([
+        todos('veiculos', 'id'), todos('presenca', null),
+        S.sb.from('ocorrencias').select('*').order('em', { ascending: false }).limit(200)
+      ]);
+      S.veiculos = vei; S.presenca = pres; S.ocorrencias = oco.data || [];
+    }
+    for (const k of CHAVES) await salvar(k);
+  }
+
+  async function sincronizar(silencioso) {
+    if (!S.sb || !S.perfil || !navigator.onLine || S.sincronizando) return;
+    S.sincronizando = true; status();
+    try {
+      await enviarFila();
+      await baixarTudo();
+      if (S.perfil && S.perfil.ativo === false) return bloqueadoPeloAdmin();
+      if (!silencioso) redesenharSeLeitura();
+    } catch (e) {
+      console.warn('sincronizar', e);
+      if (!ehErroDeRede(e) && String(e.message || '').match(/JWT|token|auth/i)) {
+        aviso('Sua sessão expirou. Entre de novo para enviar os cadastros.', 6000);
+      }
+    } finally {
+      S.sincronizando = false; status();
+      // sobrou algo na fila? tenta de novo daqui a pouco (a internet pode ter voltado aos poucos)
+      if (S.perfil && navigator.onLine && S.fila.some((f) => f.usuario === S.perfil.id)) {
+        clearTimeout(S.retentar); S.retentar = setTimeout(() => sincronizar(true).then(redesenharSeLeitura), 15000);
+      }
+    }
+  }
+
+  function ligarTempoReal() {
+    if (!S.sb || S.canal) return;
+    const tabelas = ['eleitores', 'perfis', 'localidades', 'candidato'];
+    if (S.admin) tabelas.push('presenca', 'ocorrencias', 'veiculos');
+    let canal = S.sb.channel('mudancas-' + S.perfil.id);
+    tabelas.forEach((t) => {
+      canal = canal.on('postgres_changes', { event: '*', schema: 'public', table: t }, (p) => aplicarMudanca(t, p));
+    });
+    S.canal = canal.subscribe();
+  }
+  function desligarTempoReal() { if (S.canal) { S.sb.removeChannel(S.canal); S.canal = null; } }
+
+  function aplicarMudanca(tabela, p) {
+    const chave = tabela === 'presenca' ? 'usuario_id' : 'id';
+    if (tabela === 'candidato') { if (p.new && p.new.id) S.candidato = p.new; salvar('candidato'); redesenharSeLeitura(); return; }
+    const lista = S[tabela] || [];
+    if (p.eventType === 'DELETE') {
+      const id = p.old && p.old[chave];
+      S[tabela] = lista.filter((x) => x[chave] !== id);
+    } else {
+      const novo = p.new; const i = lista.findIndex((x) => x[chave] === novo[chave]);
+      if (i >= 0) lista[i] = novo; else (tabela === 'ocorrencias' ? lista.unshift(novo) : lista.push(novo));
+      S[tabela] = lista;
+      if (tabela === 'perfis' && novo.id === S.perfil.id) {
+        S.perfil = novo; S.admin = novo.papel === 'admin'; salvar('perfil');
+        if (!novo.ativo) return bloqueadoPeloAdmin();
+      }
+    }
+    salvar(tabela);
+    redesenharSeLeitura();
+  }
+
+  // Redesenha só telas de consulta (nunca um formulário sendo preenchido).
+  const TELAS_LEITURA = ['inicio', 'painel', 'lista', 'eleitor', 'equipe', 'candidato', 'localidades', 'veiculos'];
+  let redesenhoTimer = null;
+  function redesenharSeLeitura() {
+    if (!TELAS_LEITURA.includes(S.rota) || !$('#modal').hidden) return;
+    clearTimeout(redesenhoTimer);
+    redesenhoTimer = setTimeout(() => {
+      const y = window.scrollY; desenhar(S.rota, S.params); window.scrollTo(0, y);
+    }, 250);
+  }
+
+  function nomeDispositivo() {
+    const ua = navigator.userAgent;
+    const tipo = /android/i.test(ua) ? 'Celular Android' : /iphone|ipad/i.test(ua) ? 'iPhone' :
+      /windows/i.test(ua) ? 'Computador Windows' : /mac os/i.test(ua) ? 'Computador Mac' : /linux/i.test(ua) ? 'Computador Linux' : 'Aparelho';
+    const nav = /edg\//i.test(ua) ? 'Edge' : /chrome/i.test(ua) ? 'Chrome' : /firefox/i.test(ua) ? 'Firefox' : /safari/i.test(ua) ? 'Safari' : '';
+    return nav ? `${tipo} · ${nav}` : tipo;
+  }
+  async function pulso() {
+    if (!S.sb || !S.perfil || !navigator.onLine) return;
+    const pend = S.fila.filter((f) => f.usuario === S.perfil.id).length;
+    await S.sb.from('presenca').upsert({ usuario_id: S.perfil.id, dispositivo: nomeDispositivo(), pendentes: pend, visto_em: new Date().toISOString() });
+  }
+
+  function registrarOcorrencia(acao, eleitorId, detalhe) {
+    if (!S.perfil) return;
+    S.fila.push({ op: 'ocorrencia', usuario: S.perfil.id, dados: { usuario_id: S.perfil.id, acao: 'Tentou ' + acao, eleitor_id: eleitorId, detalhe: detalhe || null, em: new Date().toISOString() } });
+    salvar('fila'); sincronizar(true);
+  }
+
+  // ---------- entrada ----------
+  const emailDe = (usuario) => `${normTxt(usuario).replace(/[^a-z0-9._-]/g, '')}@${C.EMAIL_DOMINIO}`;
+  const senhaValida = (s) => /^[A-Za-z0-9]{6}$/.test(s);
+
+  async function buscarPerfil(id) {
+    const { data, error } = await S.sb.from('perfis').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    return data;
+  }
+
+  async function iniciar() {
+    window.addEventListener('online', () => { S.online = true; status(); sincronizar(); pulso().catch(() => {}); });
+    window.addEventListener('offline', () => { S.online = false; status(); });
+    $('#btn-voltar').addEventListener('click', voltar);
+    registrarSW();
+
+    if (!C.SUPABASE_URL || !C.SUPABASE_ANON_KEY) return telaSemConfig();
+    S.sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'cv-sessao' }
+    });
+    await carregarLocal();
+
+    let sessao = null;
+    try { sessao = (await S.sb.auth.getSession()).data.session; } catch (e) { /* sem internet */ }
+
+    if (!sessao && !(S.perfil && !navigator.onLine)) { S.perfil = null; return telaLogin(); }
+    if (navigator.onLine && sessao) {
+      try {
+        const p = await buscarPerfil(sessao.user.id);
+        if (!p) return telaSemAcesso();
+        S.perfil = p; S.admin = p.papel === 'admin'; await salvar('perfil');
+        if (!p.ativo) return bloqueadoPeloAdmin();
+      } catch (e) { if (!S.perfil) return telaLogin(); }
+    }
+    if (!S.perfil) return telaLogin();
+    entrarNoApp();
+  }
+
+  function entrarNoApp() {
+    $('#topo').hidden = false;
+    montarMenu();
+    ir(S.admin ? 'painel' : 'inicio', null, true);
+    status();
+    sincronizar();
+    ligarTempoReal();
+    pulso().catch(() => {});
+    clearInterval(S.pulso);
+    S.pulso = setInterval(() => { pulso().catch(() => {}); if (S.fila.length) sincronizar(true); }, 60000);
+  }
+
+  async function sair() {
+    const pend = S.fila.filter((f) => f.usuario === S.perfil.id).length;
+    if (pend && !(await confirmar('Ainda tem cadastros sem enviar',
+      `${pend} cadastro(s) ainda não subiram. Se sair agora, eles ficam guardados neste aparelho e sobem quando você entrar de novo com internet.`, 'Sair mesmo assim', true))) return;
+    desligarTempoReal(); clearInterval(S.pulso);
+    try { await S.sb.auth.signOut(); } catch (e) { /* ok */ }
+    S.perfil = null; S.admin = false; await salvar('perfil');
+    $('#topo').hidden = true; $('#menu').hidden = true; S.hist = [];
+    telaLogin();
+  }
+
+  async function bloqueadoPeloAdmin() {
+    desligarTempoReal(); clearInterval(S.pulso);
+    try { await S.sb.auth.signOut(); } catch (e) { /* ok */ }
+    S.perfil = null; await salvar('perfil');
+    $('#topo').hidden = true; $('#menu').hidden = true;
+    const tel = telefoneAdmin();
+    $('#tela').innerHTML = `<div class="cartao alerta-topo" style="margin-top:40px">
+      <div class="alerta-rotulo">ACESSO BLOQUEADO</div>
+      <p class="grande">Seu acesso foi bloqueado pelo administrador.</p>
+      <p class="mudo">Fale com ele para saber mais:</p>
+      <a class="btn btn-ok btn-bloco" href="${telLink(tel)}">${icone('fone')} ${esc(tel)}</a>
+      <button class="btn btn-sec btn-bloco" style="margin-top:10px" id="vl">Voltar ao login</button></div>`;
+    $('#vl').onclick = telaLogin;
+  }
+
+  // ---------- navegação ----------
+  function montarMenu() {
+    const itens = S.admin
+      ? [['painel', 'casa', 'Painel'], ['cadastro', 'mais', 'Cadastrar'], ['lista', 'lista', 'Eleitores'], ['localidades', 'mapa', 'Mapa'], ['equipe', 'equipe', 'Equipe']]
+      : [['inicio', 'casa', 'Início'], ['cadastro', 'mais', 'Cadastrar'], ['lista', 'lista', 'Meus'], ['candidato', 'pessoa', 'Candidato']];
+    const nav = $('#menu');
+    nav.innerHTML = itens.map(([r, i, t]) => `<button data-rota="${r}">${icone(i)}<span>${t}</span></button>`).join('');
+    nav.hidden = false;
+    $$('button', nav).forEach((b) => b.addEventListener('click', () => { S.hist = []; ir(b.dataset.rota, null, true); }));
+  }
+  const RAIZES = ['painel', 'inicio', 'lista', 'localidades', 'equipe', 'candidato'];
+  function ir(rota, params, raiz) {
+    if (!raiz && S.rota) S.hist.push([S.rota, S.params]);
+    if (raiz) S.hist = [];
+    S.rota = rota; S.params = params || null;
+    desenhar(rota, params);
+    window.scrollTo(0, 0);
+  }
+  function voltar() {
+    const ant = S.hist.pop();
+    if (ant) { S.rota = ant[0]; S.params = ant[1]; desenhar(ant[0], ant[1]); }
+    else ir(S.admin ? 'painel' : 'inicio', null, true);
+  }
+  const TITULOS = {
+    painel: 'Painel da campanha', inicio: 'Cadastrador de Votos', cadastro: 'Novo cadastro', lista: 'Eleitores',
+    eleitor: 'Cadastro', candidato: 'Quem é o candidato', candidatoEditar: 'Editar candidato', localidades: 'Localidades e rotas',
+    localidadesEditar: 'Editar localidades', veiculos: 'Veículos da campanha', equipe: 'Equipe e aparelhos', eca: 'Consultar o ECA'
+  };
+  const SO_ADMIN = ['painel', 'localidades', 'localidadesEditar', 'veiculos', 'equipe', 'eca', 'candidatoEditar'];
+  function desenhar(rota, params) {
+    if (SO_ADMIN.includes(rota) && !S.admin) rota = 'inicio';
+    if (S.mapa && rota !== 'localidades') { S.mapa.remove(); S.mapa = null; }
+    $('#topo-titulo').textContent = (rota === 'cadastro' && params && params.editar) ? 'Editar cadastro' : (TITULOS[rota] || 'Cadastrador de Votos');
+    $('#btn-voltar').hidden = RAIZES.includes(rota) && S.hist.length === 0;
+    $$('#menu button').forEach((b) => b.classList.toggle('ativo', b.dataset.rota === rota));
+    const telas = { painel: telaPainel, inicio: telaInicio, cadastro: telaCadastro, lista: telaLista, eleitor: telaEleitor,
+      candidato: telaCandidato, candidatoEditar: telaCandidatoEditar, localidades: telaLocalidades, localidadesEditar: telaLocalidadesEditar,
+      veiculos: telaVeiculos, equipe: telaEquipe, eca: telaECA };
+    (telas[rota] || telaInicio)(params || {});
+    status();
+  }
+
+  // ---------- telas: configuração, login ----------
+  function capaHTML() {
+    const c = S.candidato || {};
+    return `<div class="capa">
+      <div class="sobre">CAMPANHA · CONTROLE INTERNO</div>
+      <h1>ELEIÇÃO DO CONSELHO TUTELAR 2027</h1>
+      <div class="cid">Curuçá · Pará</div>
+      <div class="data">Domingo, 3 de outubro de 2027</div>
+      <div class="cand"><span class="num-urna">Nº ${esc(c.numero || '[00]')}</span><b>${esc(c.nome || 'Ricardo Monteiro')}</b></div>
+    </div>`;
+  }
+
+  function telaSemConfig() {
+    $('#tela').innerHTML = `<div style="margin:-14px -14px 0">${capaHTML()}</div>
+      <div class="cartao" style="margin-top:16px"><h2>Falta ligar o servidor</h2>
+      <p class="mudo">Abra o arquivo <b>js/config.js</b> e preencha o endereço (Project URL) e a chave <b>anon public</b> do projeto no Supabase. O passo a passo está no arquivo LEIA-ME.</p></div>`;
+  }
+
+  function telaLogin(msg) {
+    $('#topo').hidden = true; $('#menu').hidden = true; $('#barra-sinc').hidden = true;
+    S.rota = 'login';
+    $('#tela').innerHTML = `<div style="margin:-14px -14px 0">${capaHTML()}</div>
+      <div class="login-caixa"><form class="cartao" id="f-login" autocomplete="on">
+        <h2>Entrar</h2>
+        ${msg ? `<p class="mudo" style="color:#9A3412">${esc(msg)}</p>` : ''}
+        <label class="campo">Usuário<input name="usuario" autocomplete="username" autocapitalize="none" required></label>
+        <label class="campo">Senha (6 caracteres, letras e números)<input name="senha" type="password" autocomplete="current-password" maxlength="6" required></label>
+        <button class="btn btn-pri btn-bloco" type="submit">Entrar</button>
+        <p class="mudo pequeno" style="text-align:center;margin:12px 0 0">Esqueceu a senha? Fale com o administrador: ${esc(telefoneAdmin())}</p>
+      </form>
+      <div class="cartao" style="display:flex;gap:10px;align-items:center;background:var(--verde-claro);color:#1E5B37;font-size:13px">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${ICONES.ok}</svg>
+        Depois do primeiro login, funciona sem internet. Os cadastros sobem sozinhos quando o sinal voltar.</div>
+      <p style="text-align:center"><button class="btn btn-sec" id="b-primeiro" style="font-size:13px;min-height:40px">Primeiro acesso do administrador</button></p>
+      <div class="rodape">Desenvolvido por RCMsistemas · versão ${VERSAO}</div></div>`;
+    $('#b-primeiro').onclick = telaPrimeiroAcesso;
+    $('#f-login').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target, usuario = f.usuario.value.trim(), senha = f.senha.value;
+      if (!navigator.onLine) return aviso('O primeiro login precisa de internet.');
+      const b = $('button[type=submit]', f); b.disabled = true; b.textContent = 'Entrando…';
+      try {
+        const { data, error } = await S.sb.auth.signInWithPassword({ email: emailDe(usuario), password: senha });
+        if (error) throw new Error('Usuário ou senha incorretos.');
+        const p = await buscarPerfil(data.user.id);
+        if (!p) { await S.sb.auth.signOut(); return telaLogin('Este usuário ainda não foi liberado pelo administrador.'); }
+        if (!p.ativo) return bloqueadoPeloAdmin();
+        if (S.perfil === null) { /* outro usuário pode ter usado o aparelho: mantém a fila dele guardada */ }
+        S.perfil = p; S.admin = p.papel === 'admin'; await salvar('perfil');
+        entrarNoApp();
+      } catch (err) {
+        b.disabled = false; b.textContent = 'Entrar';
+        aviso(err.message || 'Não foi possível entrar.');
+      }
+    });
+  }
+
+  function telaPrimeiroAcesso() {
+    $('#tela').innerHTML = `<div style="margin:-14px -14px 0">${capaHTML()}</div>
+      <div class="login-caixa"><form class="cartao" id="f-pa">
+        <h2>Primeiro acesso do administrador</h2>
+        <p class="mudo">Só funciona uma vez: quem fizer isto primeiro vira o administrador total. Faça logo depois de ligar o servidor.</p>
+        <label class="campo">Seu nome<input name="nome" required value="Ricardo Monteiro"></label>
+        <label class="campo">Usuário (sem espaço)<input name="usuario" required autocapitalize="none" value="ricardo"></label>
+        <label class="campo">Senha (6 caracteres, letras e números)<input name="senha" type="password" maxlength="6" required></label>
+        <button class="btn btn-pri btn-bloco" type="submit">Criar meu acesso de administrador</button>
+        <button class="btn btn-sec btn-bloco" type="button" id="b-vlt" style="margin-top:8px">Voltar</button>
+      </form></div>`;
+    $('#b-vlt').onclick = () => telaLogin();
+    $('#f-pa').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target, nome = f.nome.value.trim(), usuario = normTxt(f.usuario.value).replace(/[^a-z0-9._-]/g, ''), senha = f.senha.value;
+      if (!senhaValida(senha)) return aviso('A senha precisa ter exatamente 6 letras ou números.');
+      if (!navigator.onLine) return aviso('Precisa de internet.');
+      try {
+        let { data, error } = await S.sb.auth.signUp({ email: emailDe(usuario), password: senha });
+        if (error && /registered|exists/i.test(error.message)) {
+          ({ data, error } = await S.sb.auth.signInWithPassword({ email: emailDe(usuario), password: senha }));
+        }
+        if (error) throw error;
+        if (!data.session) throw new Error('No Supabase, desligue "Confirm email" (Authentication > Sign In / Providers > Email) e tente de novo.');
+        const r = await S.sb.rpc('tornar_primeiro_admin', { p_nome: nome, p_usuario: usuario });
+        if (r.error) throw r.error;
+        const p = await buscarPerfil(data.user.id);
+        S.perfil = p; S.admin = true; await salvar('perfil');
+        aviso('Pronto! Você é o administrador.');
+        entrarNoApp();
+      } catch (err) { aviso(err.message || String(err), 7000); }
+    });
+  }
+
+  function telaSemAcesso() {
+    $('#tela').innerHTML = `<div class="cartao" style="margin-top:40px"><h2>Acesso não liberado</h2>
+      <p class="mudo">Este usuário existe, mas ainda não foi liberado. Fale com o administrador: ${esc(telefoneAdmin())}</p>
+      <button class="btn btn-sec btn-bloco" id="vl">Voltar</button></div>`;
+    $('#vl').onclick = async () => { await S.sb.auth.signOut(); telaLogin(); };
+  }
+
+  // ---------- cálculos ----------
+  const nomePerfil = (id) => { const p = S.perfis.find((x) => x.id === id); return p ? p.nome : (S.perfil && S.perfil.id === id ? S.perfil.nome : 'alguém da equipe'); };
+  const nomeLocal = (id) => { const l = S.localidades.find((x) => x.id === id); return l ? l.nome : ''; };
+  function contas(lista) {
+    const sim = lista.filter((e) => e.intencao === 'sim');
+    const casas = sim.reduce((s, e) => s + (Number(e.votantes_casa) || 0), 0);
+    return {
+      total: lista.length, sim: sim.length, casas, estimado: sim.length + casas,
+      talvez: lista.filter((e) => e.intencao === 'talvez').length,
+      nao: lista.filter((e) => e.intencao === 'nao').length,
+      votaram: lista.filter((e) => e.ja_votou).length,
+      simVotaram: sim.filter((e) => e.ja_votou).length
+    };
+  }
+  const meta = () => Number((S.candidato && S.candidato.meta) || 800);
+  function linhaEleitor(e) {
+    const sel = e.ja_votou ? '<span class="selo votou">VOTOU</span>' : `<span class="selo ${e.intencao}">${e.intencao === 'sim' ? 'SIM' : e.intencao === 'talvez' ? 'TALVEZ' : 'NÃO'}</span>`;
+    const lugar = e.zona === 'rural' ? nomeLocal(e.localidade_id) : (e.bairro || nomeLocal(e.localidade_id));
+    return `<button class="item" data-eleitor="${esc(e.id)}"><div class="corpo"><div class="t">${esc(e.nome)}</div>
+      <div class="s">${esc(fmtCel(e.celular))} · ${esc(lugar)}${e.votantes_casa ? ` · +${e.votantes_casa} na casa` : ''}${e._pendente ? ' · aguardando envio' : ''}</div></div>${sel}</button>`;
+  }
+  function ligarItens(raiz) { $$('[data-eleitor]', raiz).forEach((b) => b.addEventListener('click', () => ir('eleitor', { id: b.dataset.eleitor }))); }
+
+  // ---------- tela: início (equipe) ----------
+  function telaInicio() {
+    const meus = S.eleitores.filter((e) => e.cadastrado_por === S.perfil.id);
+    const c = contas(meus);
+    const ultimos = meus.slice().sort((a, b) => String(b.cadastrado_em).localeCompare(String(a.cadastrado_em))).slice(0, 8);
+    $('#tela').innerHTML = `
+      <div class="cartao"><div class="mudo">Olá,</div><h2 style="font-size:22px">${esc(S.perfil.nome)}</h2>
+        <div class="grade3" style="margin-top:12px">
+          <div class="mini" style="background:var(--fundo)"><b>${c.total}</b><span>meus cadastros</span></div>
+          <div class="mini" style="background:var(--fundo)"><b>${c.sim}</b><span>disseram sim</span></div>
+          <div class="mini" style="background:var(--fundo)"><b>${c.casas}</b><span>votam nas casas</span></div>
+        </div></div>
+      <button class="btn btn-pri btn-bloco" id="b-novo" style="min-height:58px;font-size:18px">${icone('mais')} Novo cadastro</button>
+      <button class="btn btn-sec btn-bloco" id="b-cand" style="margin-top:10px">${icone('pessoa')} Quem é o candidato?</button>
+      <div class="rotulo">Meus últimos cadastros</div>
+      <div class="lista">${ultimos.length ? ultimos.map(linhaEleitor).join('') : '<div class="vazio">Você ainda não fez cadastros.</div>'}</div>
+      <button class="btn btn-sec btn-bloco" id="b-sair">${icone('sair')} Sair</button>`;
+    $('#b-novo').onclick = () => ir('cadastro');
+    $('#b-cand').onclick = () => ir('candidato');
+    $('#b-sair').onclick = sair;
+    ligarItens($('#tela'));
+  }
+
+  // ---------- tela: painel (administrador) ----------
+  function telaPainel() {
+    const c = contas(S.eleitores), m = meta();
+    const pctSim = Math.min(100, (c.sim / m) * 100), pctCasa = Math.min(100 - pctSim, (c.casas / m) * 100);
+    const pct = Math.round((c.estimado / m) * 100);
+    const online = S.perfis.filter((p) => p.ativo && estaOnline(p.id)).length;
+    const pendEquipe = S.presenca.reduce((s, p) => s + (p.pendentes || 0), 0);
+    $('#tela').innerHTML = `
+      <div class="cartao">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
+          <b style="font-size:14px;color:var(--tinta2)">Rumo à meta de ${m} votos</b><span class="mudo pequeno">${online} da equipe on-line</span></div>
+        <div style="display:flex;align-items:baseline;gap:10px;margin-top:8px;flex-wrap:wrap">
+          <span class="meta-num">${c.estimado}</span><span style="font-size:15px;color:var(--tinta2)">votos estimados · ${pct}%</span></div>
+        <div class="barra"><span style="width:${pctSim}%;background:var(--azul)"></span><span style="width:${pctCasa}%;background:#8FA8D3"></span></div>
+        <div class="legenda"><span><i style="background:var(--azul)"></i>${c.sim} disseram Sim</span><span><i style="background:#8FA8D3"></i>${c.casas} votam nas casas</span></div>
+        <p class="mudo pequeno" style="margin:10px 0 0">Estimado = quem disse Sim + as pessoas que votam na casa delas. Pode variar para mais ou para menos.</p>
+        ${pendEquipe ? `<p class="mudo pequeno" style="margin:6px 0 0;color:#9A3412">${pendEquipe} cadastro(s) da equipe ainda sem internet para subir.</p>` : ''}
+      </div>
+      <div class="grade3" style="margin-bottom:12px">
+        <div class="mini"><b>${c.total}</b><span>cadastros</span></div>
+        <div class="mini"><b>${c.talvez}</b><span>talvez</span></div>
+        <div class="mini"><b>${c.votaram}</b><span>já votaram</span></div>
+      </div>
+      <div class="atalhos">
+        <button class="atalho" data-ir="localidades">${icone('mapa')}Localidades e rotas</button>
+        <button class="atalho" data-ir="veiculos">${icone('carro')}Veículos</button>
+        <button class="atalho" data-ir="equipe">${icone('equipe')}Equipe e aparelhos</button>
+        <button class="atalho" data-ir="eca">${icone('livro')}Consultar o ECA</button>
+        <button class="atalho" data-ir="candidato">${icone('pessoa')}Quem é o candidato</button>
+        <button class="atalho" id="b-exp">${icone('baixar')}Exportar planilha</button>
+        <button class="atalho" data-ir="localidadesEditar">${icone('local')}Editar localidades</button>
+        <button class="atalho" id="b-sair">${icone('sair')}Sair</button>
+      </div>
+      <p class="rodape">RCMsistemas · versão ${VERSAO}</p>`;
+    $$('[data-ir]').forEach((b) => b.addEventListener('click', () => ir(b.dataset.ir)));
+    $('#b-exp').onclick = exportarCSV;
+    $('#b-sair').onclick = sair;
+  }
+
+  // ---------- tela: cadastro ----------
+  function telaCadastro(params) {
+    const ed = params.editar ? S.eleitores.find((e) => e.id === params.editar) : null;
+    if (params.editar && !S.admin) { voltar(); return modalBloqueado('alterar um cadastro', ed); }
+    const urbanas = S.localidades.filter((l) => l.zona === 'urbana');
+    const rurais = S.localidades.filter((l) => l.zona === 'rural');
+    const f = ed ? Object.assign({}, ed) : { zona: 'urbana', votantes_casa: 0, intencao: 'sim', consentimento: false, localidade_id: urbanas[0] ? urbanas[0].id : null };
+    const opc = (lista, sel) => lista.map((l) => `<option value="${l.id}" ${l.id === sel ? 'selected' : ''}>${esc(l.nome)}</option>`).join('');
+
+    $('#tela').innerHTML = `<form id="f-cad" novalidate>
+      <div class="alternar"><button type="button" data-zona="urbana">Zona urbana</button><button type="button" data-zona="rural">Zona rural</button></div>
+      <div class="cartao">
+        <label class="campo">Nome completo<input name="nome" value="${esc(f.nome || '')}" autocomplete="off" required></label>
+        <label class="campo">Celular (é ele que diferencia uma pessoa da outra)<input name="celular" type="tel" inputmode="tel" value="${esc(f.celular ? fmtCel(f.celular) : '')}" placeholder="(91) 9 0000-0000" required></label>
+        <div id="bloco-rural" ${f.zona === 'rural' ? '' : 'hidden'}>
+          <label class="campo">Localidade / interior / vila<select name="loc_rural"><option value="">Escolha…</option>${opc(rurais, f.localidade_id)}</select></label>
+        </div>
+        <div id="bloco-urbano" ${f.zona === 'urbana' && urbanas.length > 1 ? '' : 'hidden'}>
+          <label class="campo">Área urbana<select name="loc_urbana">${opc(urbanas, f.localidade_id)}</select></label>
+        </div>
+        <div class="grade-end">
+          <label class="campo">Endereço (rua, travessa, ramal)<input name="endereco" value="${esc(f.endereco || '')}"></label>
+          <label class="campo">Nº<input name="numero" value="${esc(f.numero || '')}" inputmode="numeric"></label>
+        </div>
+        <div class="grade2">
+          <label class="campo">Bairro<input name="bairro" value="${esc(f.bairro || '')}"></label>
+          <label class="campo">Ponto de referência<input name="referencia" value="${esc(f.referencia || '')}"></label>
+        </div>
+        <button type="button" class="btn btn-tracejado btn-bloco" id="b-gps">${icone('pino')}<span>Marcar localização desta casa</span></button>
+        <p class="mudo pequeno" id="gps-info" style="margin:6px 0 0">${f.lat ? `Localização salva (${Number(f.lat).toFixed(5)}, ${Number(f.lng).toFixed(5)})` : 'Use o GPS na porta da casa. Funciona sem internet.'}</p>
+      </div>
+      <div class="contador"><div class="txt">Além do seu voto, quantas pessoas votam nesta casa?</div>
+        <div class="ctrl"><button type="button" id="b-menos" aria-label="Diminuir">−</button><span class="num" id="n-casa">${f.votantes_casa || 0}</span><button type="button" id="b-mais" aria-label="Aumentar">+</button></div></div>
+      <div class="cartao">
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px">Vai votar no candidato?</div>
+        <div class="opcoes3"><button type="button" data-int="sim">Sim</button><button type="button" data-int="talvez">Talvez</button><button type="button" data-int="nao">Não</button></div>
+        <label class="check"><input type="checkbox" name="consentimento" ${f.consentimento ? 'checked' : ''}>A pessoa autorizou guardar estes dados só para a campanha, e sabe que pode pedir para apagar.</label>
+        <button class="btn btn-pri btn-bloco" type="submit" style="min-height:54px">${ed ? 'Salvar alterações' : 'Salvar cadastro'}</button>
+      </div></form>`;
+
+    const form = $('#f-cad');
+    const marcarZona = () => {
+      $$('[data-zona]').forEach((b) => b.classList.toggle('sel', b.dataset.zona === f.zona));
+      $('#bloco-rural').hidden = f.zona !== 'rural';
+      $('#bloco-urbano').hidden = !(f.zona === 'urbana' && urbanas.length > 1);
+    };
+    const marcarInt = () => $$('[data-int]').forEach((b) => { b.className = b.dataset.int === f.intencao ? 'sel-' + f.intencao : ''; });
+    $$('[data-zona]').forEach((b) => b.addEventListener('click', () => { f.zona = b.dataset.zona; marcarZona(); }));
+    $$('[data-int]').forEach((b) => b.addEventListener('click', () => { f.intencao = b.dataset.int; marcarInt(); }));
+    marcarZona(); marcarInt();
+    const n = $('#n-casa');
+    $('#b-menos').onclick = () => { f.votantes_casa = Math.max(0, (f.votantes_casa || 0) - 1); n.textContent = f.votantes_casa; };
+    $('#b-mais').onclick = () => { f.votantes_casa = Math.min(30, (f.votantes_casa || 0) + 1); n.textContent = f.votantes_casa; };
+    if (f.lat) { $('#b-gps').classList.add('feito'); $('#b-gps span').textContent = 'Localização marcada ✓'; }
+    $('#b-gps').onclick = () => {
+      if (!navigator.geolocation) return aviso('Este aparelho não tem GPS disponível.');
+      const b = $('#b-gps'); b.disabled = true; $('#b-gps span').textContent = 'Procurando o sinal do GPS…';
+      navigator.geolocation.getCurrentPosition((pos) => {
+        f.lat = pos.coords.latitude; f.lng = pos.coords.longitude;
+        b.disabled = false; b.classList.add('feito'); $('#b-gps span').textContent = 'Localização marcada ✓';
+        $('#gps-info').textContent = `Precisão de ${Math.round(pos.coords.accuracy)} m · (${f.lat.toFixed(5)}, ${f.lng.toFixed(5)})`;
+      }, (err) => {
+        b.disabled = false; $('#b-gps span').textContent = 'Marcar localização desta casa';
+        aviso(err.code === 1 ? 'Permita o acesso à localização nas configurações do navegador.' : 'Não consegui o sinal do GPS. Tente perto da porta, fora de casa.', 5000);
+      }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 });
+    };
+    form.celular.addEventListener('blur', () => { if (normCel(form.celular.value).length >= 10) form.celular.value = fmtCel(form.celular.value); });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nome = form.nome.value.trim().replace(/\s+/g, ' ');
+      const cel = normCel(form.celular.value);
+      if (nome.length < 3) return aviso('Escreva o nome da pessoa.');
+      if (cel.length < 10 || cel.length > 11) return aviso('Confira o celular: DDD + número (ex.: 91 9 8888-7777).');
+      let localidade_id = null;
+      if (f.zona === 'rural') {
+        localidade_id = Number(form.loc_rural.value) || null;
+        if (!localidade_id) return aviso('Escolha a localidade (interior/vila).');
+      } else {
+        localidade_id = urbanas.length > 1 ? Number(form.loc_urbana.value) : (urbanas[0] ? urbanas[0].id : null);
+      }
+      if (!form.consentimento.checked) return aviso('Marque que a pessoa autorizou o cadastro.');
+
+      // celular repetido = mesma pessoa
+      const repetido = S.eleitores.find((x) => x.celular === cel && (!ed || x.id !== ed.id));
+      if (repetido) return modalRepetido(repetido);
+      // mesmo nome, celular diferente: pode ser homônimo
+      if (!ed) {
+        const homonimo = S.eleitores.find((x) => normTxt(x.nome) === normTxt(nome));
+        if (homonimo) {
+          const outra = await confirmar('Já existe alguém com este nome',
+            `${homonimo.nome} · ${fmtCel(homonimo.celular)} · ${nomeLocal(homonimo.localidade_id)} — cadastrado por ${nomePerfil(homonimo.cadastrado_por)}. O celular é diferente. É outra pessoa?`, 'É outra pessoa, salvar');
+          if (!outra) return;
+        }
+      }
+      const dados = {
+        nome, celular: cel, zona: f.zona, localidade_id,
+        endereco: form.endereco.value.trim() || null, numero: form.numero.value.trim() || null,
+        bairro: form.bairro.value.trim() || null, referencia: form.referencia.value.trim() || null,
+        lat: f.lat || null, lng: f.lng || null, votantes_casa: f.votantes_casa || 0, intencao: f.intencao, consentimento: true
+      };
+      if (ed) return salvarEdicao(ed, dados);
+      const novo = Object.assign({ id: novoId(), cadastrado_por: S.perfil.id, cadastrado_em: new Date().toISOString(), ja_votou: false, _pendente: true }, dados);
+      S.eleitores.push(novo);
+      S.fila.push({ op: 'inserir', id: novo.id, usuario: S.perfil.id, dados: novo });
+      await salvar('eleitores'); await salvar('fila');
+      aviso(navigator.onLine ? 'Cadastro salvo!' : 'Cadastro salvo no aparelho. Sobe quando tiver internet.');
+      sincronizar(true).then(() => redesenharSeLeitura());
+      ir('cadastro', null, false); S.hist.pop();
+    });
+  }
+
+  async function salvarEdicao(ed, dados) {
+    if (!navigator.onLine) return aviso('Para alterar um cadastro é preciso internet.');
+    const { error } = await S.sb.from('eleitores').update(dados).eq('id', ed.id);
+    if (error) return aviso('Não foi possível salvar: ' + error.message, 6000);
+    Object.assign(ed, dados); await salvar('eleitores');
+    aviso('Alterações salvas.'); voltar();
+  }
+
+  function modalRepetido(e) {
+    const m = abrirModal(`<div class="alerta-rotulo">ESTE CELULAR JÁ ESTÁ CADASTRADO</div>
+      <p class="grande">ELEITOR CADASTRADO POR ${esc(nomePerfil(e.cadastrado_por).toUpperCase())}</p>
+      <p class="mudo" style="font-size:14px">${esc(e.nome)} · ${esc(fmtCel(e.celular))}<br>${esc([e.endereco, e.numero].filter(Boolean).join(', '))} ${esc(e.bairro || nomeLocal(e.localidade_id))}<br>Cadastrado ${esc(dataHora(e.cadastrado_em))}</p>
+      <div class="linha-btns"><button class="btn btn-pri" id="b-ver">Ver cadastro</button><button class="btn btn-sec" data-fechar>Fechar</button></div>`, 'alerta-topo');
+    $('#b-ver', m).onclick = () => { fecharModal(); ir('eleitor', { id: e.id }); };
+  }
+
+  // ---------- tela: detalhe do eleitor ----------
+  function telaEleitor(params) {
+    const e = S.eleitores.find((x) => x.id === params.id);
+    if (!e) { $('#tela').innerHTML = '<div class="vazio">Cadastro não encontrado (pode ter sido apagado).</div>'; return; }
+    const lugar = e.zona === 'rural' ? nomeLocal(e.localidade_id) : [e.bairro, nomeLocal(e.localidade_id)].filter(Boolean).join(' · ');
+    $('#tela').innerHTML = `<div class="cartao">
+        <h2 style="font-size:22px">${esc(e.nome)}</h2>
+        <div style="margin:6px 0 12px">${e.ja_votou ? '<span class="selo votou">JÁ VOTOU</span>' : ''} <span class="selo ${e.intencao}">${e.intencao === 'sim' ? 'VAI VOTAR: SIM' : e.intencao === 'talvez' ? 'TALVEZ' : 'NÃO'}</span>${e._pendente ? ' <span class="selo offline">AGUARDANDO ENVIO</span>' : ''}</div>
+        <dl class="dados">
+          <dt>Celular</dt><dd>${esc(fmtCel(e.celular))}</dd>
+          <dt>Zona</dt><dd>${e.zona === 'rural' ? 'Rural' : 'Urbana'}</dd>
+          <dt>Local</dt><dd>${esc(lugar)}</dd>
+          <dt>Endereço</dt><dd>${esc([e.endereco, e.numero].filter(Boolean).join(', ') || '—')}</dd>
+          <dt>Referência</dt><dd>${esc(e.referencia || '—')}</dd>
+          <dt>Votam na casa</dt><dd>+${e.votantes_casa || 0} além dele(a)</dd>
+          <dt>Cadastrado por</dt><dd>${esc(nomePerfil(e.cadastrado_por))}, ${esc(dataHora(e.cadastrado_em))}</dd>
+          ${e.ja_votou ? `<dt>Votou</dt><dd>${esc(dataHora(e.votou_em))}${e.votou_marcado_por ? ' · marcado por ' + esc(nomePerfil(e.votou_marcado_por)) : ''}</dd>` : ''}
+        </dl></div>
+      <div class="linha-btns" style="margin-bottom:10px">
+        <a class="btn btn-ok" href="${telLink(e.celular)}">${icone('fone')} Ligar</a>
+        <a class="btn btn-sec" href="${zapLink(e.celular)}" target="_blank" rel="noopener">WhatsApp</a>
+      </div>
+      ${e.lat ? `<a class="btn btn-pri btn-bloco" href="${mapsPonto(e.lat, e.lng)}" target="_blank" rel="noopener" style="margin-bottom:10px">${icone('pino')} Abrir a casa no mapa</a>` : '<p class="mudo pequeno">Sem localização marcada.</p>'}
+      <button class="btn ${e.ja_votou ? 'btn-sec' : 'btn-tracejado'} btn-bloco" id="b-votou" style="margin-bottom:16px">${icone('ok')} ${e.ja_votou ? 'Desmarcar "já votou"' : 'Marcar que já votou'}</button>
+      <div class="linha-btns"><button class="btn btn-sec" id="b-edit">Editar</button><button class="btn btn-perigo" id="b-apagar">Apagar</button></div>`;
+
+    $('#b-votou').onclick = async () => {
+      if (e._pendente) return aviso('Espere este cadastro subir para o servidor.');
+      const valor = !e.ja_votou;
+      e.ja_votou = valor; e.votou_em = valor ? new Date().toISOString() : null; e.votou_marcado_por = valor ? S.perfil.id : null;
+      S.fila.push({ op: 'votou', id: e.id, valor, usuario: S.perfil.id });
+      await salvar('eleitores'); await salvar('fila');
+      desenhar('eleitor', params); sincronizar(true);
+    };
+    $('#b-edit').onclick = () => (S.admin ? ir('cadastro', { editar: e.id }) : modalBloqueado('alterar um cadastro', e));
+    $('#b-apagar').onclick = async () => {
+      if (!S.admin) return modalBloqueado('apagar um cadastro', e);
+      if (!navigator.onLine) return aviso('Para apagar é preciso internet.');
+      if (!(await confirmar('Apagar este cadastro?', `${e.nome} · ${fmtCel(e.celular)}. Não dá para desfazer.`, 'Apagar', true))) return;
+      const { error } = await S.sb.from('eleitores').delete().eq('id', e.id);
+      if (error) return aviso('Não foi possível apagar: ' + error.message);
+      S.eleitores = S.eleitores.filter((x) => x.id !== e.id); await salvar('eleitores');
+      aviso('Cadastro apagado.'); voltar();
+    };
+  }
+
+  // ---------- tela: lista ----------
+  const filtro = { busca: '', loc: '', int: '', por: '', votou: '' };
+  function telaLista() {
+    const base = S.admin ? S.eleitores : S.eleitores.filter((e) => e.cadastrado_por === S.perfil.id);
+    $('#tela').innerHTML = `
+      <div class="busca"><input id="i-busca" type="search" placeholder="Buscar nome, celular ou endereço" value="${esc(filtro.busca)}"></div>
+      <div class="filtros">
+        <select id="s-loc"><option value="">Todas as localidades</option>${S.localidades.map((l) => `<option value="${l.id}" ${String(l.id) === filtro.loc ? 'selected' : ''}>${esc(l.nome)}</option>`).join('')}</select>
+        <select id="s-int"><option value="">Sim, talvez e não</option><option value="sim">Só Sim</option><option value="talvez">Só Talvez</option><option value="nao">Só Não</option></select>
+        <select id="s-votou"><option value="">Votou ou não</option><option value="s">Já votaram</option><option value="n">Ainda não votaram</option></select>
+        ${S.admin ? `<select id="s-por"><option value="">Toda a equipe</option>${S.perfis.map((p) => `<option value="${p.id}">${esc(p.nome)}</option>`).join('')}</select>` : ''}
+      </div>
+      <div id="resumo" class="mudo pequeno" style="margin:0 2px 8px"></div>
+      <div class="lista" id="res"></div>`;
+    $('#s-int').value = filtro.int; $('#s-votou').value = filtro.votou; if ($('#s-por')) $('#s-por').value = filtro.por;
+    const aplicar = () => {
+      const q = normTxt(filtro.busca), qd = digitos(filtro.busca);
+      let r = base.filter((e) => {
+        if (filtro.loc && String(e.localidade_id) !== filtro.loc) return false;
+        if (filtro.int && e.intencao !== filtro.int) return false;
+        if (filtro.votou === 's' && !e.ja_votou) return false;
+        if (filtro.votou === 'n' && e.ja_votou) return false;
+        if (filtro.por && e.cadastrado_por !== filtro.por) return false;
+        if (q) {
+          const alvo = normTxt([e.nome, e.endereco, e.bairro, e.referencia].join(' '));
+          if (!alvo.includes(q) && !(qd.length >= 3 && e.celular.includes(qd))) return false;
+        }
+        return true;
+      });
+      r = r.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      const c = contas(r);
+      $('#resumo').textContent = `${c.total} cadastro(s) · ${c.sim} sim · ${c.estimado} votos estimados · ${c.votaram} já votaram`;
+      const mostrar = r.slice(0, 300);
+      $('#res').innerHTML = mostrar.length ? mostrar.map(linhaEleitor).join('') + (r.length > 300 ? `<div class="vazio">Mostrando 300 de ${r.length}. Use a busca ou os filtros.</div>` : '') : '<div class="vazio">Nenhum cadastro encontrado.</div>';
+      ligarItens($('#res'));
+    };
+    $('#i-busca').addEventListener('input', (ev) => { filtro.busca = ev.target.value; aplicar(); });
+    $('#s-loc').onchange = (ev) => { filtro.loc = ev.target.value; aplicar(); };
+    $('#s-int').onchange = (ev) => { filtro.int = ev.target.value; aplicar(); };
+    $('#s-votou').onchange = (ev) => { filtro.votou = ev.target.value; aplicar(); };
+    if ($('#s-por')) $('#s-por').onchange = (ev) => { filtro.por = ev.target.value; aplicar(); };
+    aplicar();
+  }
+
+  // ---------- tela: candidato ----------
+  const TEXTOS_ECA = [
+    'O Conselho Tutelar é órgão permanente e autônomo, não jurisdicional, encarregado pela sociedade de zelar pelo cumprimento dos direitos da criança e do adolescente (ECA, art. 131).',
+    'Entre as atribuições do Conselho Tutelar estão: atender crianças e adolescentes e aplicar medidas de proteção; atender e aconselhar pais ou responsáveis; requisitar serviços públicos de saúde, educação, assistência social, previdência, trabalho e segurança; e levar ao Ministério Público os casos de infração contra os direitos da criança e do adolescente (ECA, art. 136).',
+    'É dever da família, da comunidade, da sociedade em geral e do poder público assegurar, com absoluta prioridade, a efetivação dos direitos referentes à vida, à saúde, à alimentação, à educação, ao esporte, ao lazer, à profissionalização, à cultura, à dignidade, ao respeito, à liberdade, à natureza e à convivência familiar e comunitária (ECA, art. 4º).',
+    'Conselheiro tutelar não faz promessa de campanha. O papel dele é zelar pelo cumprimento dos direitos da criança e do adolescente garantidos no ECA e na Constituição Federal (art. 227).',
+    'O voto para o Conselho Tutelar é facultativo e secreto. Todo eleitor de Curuçá pode votar e ajudar a escolher quem vai zelar pelos direitos das nossas crianças e adolescentes.'
+  ];
+  function telaCandidato() {
+    const c = S.candidato || { nome: 'Ricardo Monteiro', numero: '', telefone: telefoneAdmin(), bio: '', sobre_ct: '' };
+    $('#tela').innerHTML = `<div class="cand-topo"></div>
+      <div class="cartao cand-cartao">
+        ${c.foto ? `<img class="cand-foto" src="${esc(c.foto)}" alt="Foto de ${esc(c.nome)}">` : '<div class="cand-foto">Foto</div>'}
+        <h2 style="font-size:24px;margin:12px 0 6px">${esc(c.nome)}</h2>
+        <div style="display:flex;gap:8px;justify-content:center;align-items:center"><span class="num-urna">Nº ${esc(c.numero || '[00]')}</span><span class="mudo">Conselho Tutelar · Curuçá</span></div>
+      </div>
+      ${c.bio ? `<div class="rotulo">Sobre mim</div><div class="cartao texto">${esc(c.bio)}</div>` : ''}
+      <div class="rotulo">O que faz o Conselho Tutelar</div>
+      <div class="cartao texto">${esc(c.sobre_ct || TEXTOS_ECA[0])}</div>
+      <a class="btn btn-ok btn-bloco" href="${telLink(c.telefone)}">${icone('fone')} Falar com ${esc(String(c.nome).split(' ')[0])} · ${esc(c.telefone)}</a>
+      ${S.admin ? '<button class="btn btn-pri btn-bloco" id="b-ed" style="margin-top:10px">Editar esta página</button>' : '<p class="mudo pequeno" style="text-align:center;margin-top:10px">Só o administrador altera esta página.</p>'}`;
+    if ($('#b-ed')) $('#b-ed').onclick = () => ir('candidatoEditar');
+  }
+
+  function telaCandidatoEditar() {
+    const c = Object.assign({ nome: '', numero: '', telefone: telefoneAdmin(), meta: 800, bio: '', sobre_ct: '' }, S.candidato || {});
+    let foto = c.foto || null;
+    $('#tela').innerHTML = `<form id="f-cand">
+      <div class="cartao" style="text-align:center">
+        <div id="prev">${foto ? `<img class="cand-foto" src="${esc(foto)}" alt="">` : '<div class="cand-foto">Foto</div>'}</div>
+        <label class="btn btn-sec" style="margin-top:10px">Escolher foto<input type="file" accept="image/*" id="i-foto" hidden></label>
+      </div>
+      <div class="cartao">
+        <label class="campo">Nome de urna<input name="nome" value="${esc(c.nome)}" required></label>
+        <div class="grade2"><label class="campo">Número<input name="numero" value="${esc(c.numero || '')}"></label>
+        <label class="campo">Meta de votos<input name="meta" type="number" min="1" value="${esc(c.meta)}"></label></div>
+        <label class="campo">Telefone de contato (aparece nos bloqueios)<input name="telefone" type="tel" value="${esc(c.telefone)}"></label>
+        <label class="campo">Sobre mim (biografia)<textarea name="bio" placeholder="Sua trajetória, formação e trabalho na comunidade">${esc(c.bio || '')}</textarea></label>
+        <label class="campo">O que faz o Conselho Tutelar<textarea name="sobre_ct">${esc(c.sobre_ct || '')}</textarea></label>
+        <div class="mudo pequeno" style="margin-bottom:6px">Textos prontos (com base no ECA) — toque para usar:</div>
+        <div id="prontos" style="display:flex;flex-direction:column;gap:6px">${TEXTOS_ECA.map((t, i) => `<button type="button" class="btn btn-sec" data-t="${i}" style="text-align:left;font-weight:500;font-size:13px;padding:10px 12px;line-height:1.35;justify-content:flex-start">${esc(t)}</button>`).join('')}</div>
+      </div>
+      <button class="btn btn-pri btn-bloco" type="submit">Salvar e atualizar para toda a equipe</button></form>`;
+    const f = $('#f-cand');
+    $$('[data-t]').forEach((b) => b.addEventListener('click', () => {
+      const t = TEXTOS_ECA[Number(b.dataset.t)];
+      f.sobre_ct.value = f.sobre_ct.value.trim() ? f.sobre_ct.value.trim() + '\n\n' + t : t;
+      aviso('Texto adicionado. Você pode editar à vontade.');
+    }));
+    $('#i-foto').addEventListener('change', (ev) => {
+      const arq = ev.target.files[0]; if (!arq) return;
+      const img = new Image(), url = URL.createObjectURL(arq);
+      img.onload = () => {
+        const lado = 480, cv = document.createElement('canvas');
+        const s = Math.min(img.width, img.height);
+        cv.width = lado; cv.height = lado;
+        cv.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, lado, lado);
+        foto = cv.toDataURL('image/jpeg', 0.82);
+        $('#prev').innerHTML = `<img class="cand-foto" src="${foto}" alt="">`;
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
+    });
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (!navigator.onLine) return aviso('Precisa de internet para salvar.');
+      const dados = { nome: f.nome.value.trim(), numero: f.numero.value.trim(), meta: Number(f.meta.value) || 800,
+        telefone: f.telefone.value.trim(), bio: f.bio.value.trim(), sobre_ct: f.sobre_ct.value.trim(), foto };
+      const { data, error } = await S.sb.from('candidato').update(dados).eq('id', 1).select().single();
+      if (error) return aviso('Não foi possível salvar: ' + error.message);
+      S.candidato = data; await salvar('candidato');
+      aviso('Salvo! Já aparece para toda a equipe.'); voltar();
+    });
+  }
+
+  // ---------- tela: localidades, mapa e rotas ----------
+  const rotaEstado = { loc: '', so: 'sim-nao-votou', pontos: [], veiculo: '' };
+  function centroLocalidade(l) {
+    if (l.lat && l.lng) return [l.lat, l.lng];
+    const pts = S.eleitores.filter((e) => e.localidade_id === l.id && e.lat);
+    if (!pts.length) return null;
+    return [pts.reduce((s, e) => s + e.lat, 0) / pts.length, pts.reduce((s, e) => s + e.lng, 0) / pts.length];
+  }
+  function telaLocalidades() {
+    const linhas = S.localidades.map((l) => {
+      const c = contas(S.eleitores.filter((e) => e.localidade_id === l.id));
+      return `<tr><td style="padding:9px 10px">${esc(l.nome)}</td><td style="text-align:right;padding:9px 6px">${c.total}</td><td style="text-align:right;padding:9px 6px">${c.estimado}</td><td style="text-align:right;padding:9px 10px">${l.eleitores_tse != null ? l.eleitores_tse : '—'}</td></tr>`;
+    }).join('');
+    $('#tela').innerHTML = `
+      <div id="mapa" class="mapa" role="region" aria-label="Mapa dos cadastros"></div>
+      <div class="legenda" style="margin:-4px 2px 12px"><span><i style="background:#1E7A46"></i>Sim</span><span><i style="background:#F2B705"></i>Talvez</span><span><i style="background:#6B7280"></i>Não</span><span><i style="background:#1B3A6B"></i>Já votou</span></div>
+      <div class="cartao"><h2>Organizar rota de visitas</h2>
+        <label class="campo">Localidade<select id="r-loc"><option value="">Todas</option>${S.localidades.map((l) => `<option value="${l.id}">${esc(l.nome)}</option>`).join('')}</select></label>
+        <label class="campo">Quem visitar<select id="r-so">
+          <option value="sim-nao-votou">Disseram Sim e ainda não votaram</option><option value="talvez">Talvez (para conversar de novo)</option><option value="todos">Todos com localização</option></select></label>
+        <label class="campo">Veículo (opcional)<select id="r-vei"><option value="">—</option>${S.veiculos.map((v) => `<option value="${v.id}">${esc(rotuloVeiculo(v))}</option>`).join('')}</select></label>
+        <button class="btn btn-pri btn-bloco" id="b-rota">${icone('pino')} Organizar a partir de onde estou</button>
+        <div id="rota-res"></div>
+      </div>
+      <div class="rotulo">Por localidade</div>
+      <div class="lista" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px">
+        <thead><tr style="background:var(--fundo);font-size:11px;color:var(--cinza)"><th style="text-align:left;padding:8px 10px">LOCALIDADE</th><th style="text-align:right;padding:8px 6px">CADASTROS</th><th style="text-align:right;padding:8px 6px">ESTIMADOS</th><th style="text-align:right;padding:8px 10px">ELEITORES (TSE)</th></tr></thead>
+        <tbody>${linhas || '<tr><td colspan="4" class="vazio">Nenhuma localidade.</td></tr>'}</tbody></table></div>
+      <p class="mudo pequeno">O número de eleitores do TSE é preenchido em "Editar localidades" (dados abertos do TSE, por local de votação). Sem internet, o mapa mostra só as áreas já abertas antes neste aparelho.</p>
+      <button class="btn btn-sec btn-bloco" id="b-edloc">${icone('local')} Editar localidades</button>`;
+    $('#r-loc').value = rotaEstado.loc; $('#r-so').value = rotaEstado.so; $('#r-vei').value = rotaEstado.veiculo;
+    $('#b-edloc').onclick = () => ir('localidadesEditar');
+    desenharMapa();
+    $('#r-loc').onchange = (e) => { rotaEstado.loc = e.target.value; desenharMapa(); };
+    $('#r-so').onchange = (e) => { rotaEstado.so = e.target.value; };
+    $('#r-vei').onchange = (e) => { rotaEstado.veiculo = e.target.value; };
+    $('#b-rota').onclick = organizarRota;
+    if (rotaEstado.pontos.length) mostrarRota();
+  }
+
+  const corDe = (e) => (e.ja_votou ? '#1B3A6B' : e.intencao === 'sim' ? '#1E7A46' : e.intencao === 'talvez' ? '#F2B705' : '#6B7280');
+  function desenharMapa() {
+    if (!window.L) return;
+    if (S.mapa) { S.mapa.remove(); S.mapa = null; }
+    const m = L.map('mapa', { zoomControl: true }).setView(CENTRO_CURUCA, 12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+    const pts = S.eleitores.filter((e) => e.lat && (!rotaEstado.loc || String(e.localidade_id) === rotaEstado.loc));
+    const limites = [];
+    pts.forEach((e) => {
+      L.circleMarker([e.lat, e.lng], { radius: 7, color: '#14213D', weight: 1, fillColor: corDe(e), fillOpacity: 0.9 })
+        .addTo(m).bindPopup(`<b>${esc(e.nome)}</b><br>${esc(fmtCel(e.celular))}<br><a href="#" data-pop="${esc(e.id)}">Abrir cadastro</a>`);
+      limites.push([e.lat, e.lng]);
+    });
+    S.localidades.forEach((l) => {
+      const c = centroLocalidade(l);
+      if (c && (!rotaEstado.loc || String(l.id) === rotaEstado.loc)) {
+        L.marker(c).addTo(m).bindTooltip(`${l.nome} · ${S.eleitores.filter((e) => e.localidade_id === l.id).length}`, { direction: 'top' });
+      }
+    });
+    if (rotaEstado.pontos.length) {
+      L.polyline(rotaEstado.pontos.map((p) => [p.lat, p.lng]), { color: '#1B3A6B', weight: 3, dashArray: '6 5' }).addTo(m);
+    }
+    if (limites.length) m.fitBounds(limites, { padding: [30, 30], maxZoom: 16 });
+    m.on('popupopen', (ev) => {
+      const a = ev.popup.getElement().querySelector('[data-pop]');
+      if (a) a.addEventListener('click', (x) => { x.preventDefault(); ir('eleitor', { id: a.dataset.pop }); });
+    });
+    S.mapa = m;
+    setTimeout(() => m.invalidateSize(), 200);
+  }
+
+  function distKm(a, b) {
+    const R = 6371, r = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  function organizarRota() {
+    let alvo = S.eleitores.filter((e) => e.lat && (!rotaEstado.loc || String(e.localidade_id) === rotaEstado.loc));
+    if (rotaEstado.so === 'sim-nao-votou') alvo = alvo.filter((e) => e.intencao === 'sim' && !e.ja_votou);
+    if (rotaEstado.so === 'talvez') alvo = alvo.filter((e) => e.intencao === 'talvez');
+    if (!alvo.length) return aviso('Ninguém com localização marcada nesse filtro.');
+    const b = $('#b-rota'); b.disabled = true;
+    const montar = (inicio) => {
+      const restantes = alvo.slice(), ordem = [];
+      let atual = inicio || restantes[0];
+      if (!inicio) ordem.push(restantes.shift());
+      while (restantes.length) {
+        let mi = 0, md = Infinity;
+        restantes.forEach((p, i) => { const d = distKm(atual, p); if (d < md) { md = d; mi = i; } });
+        atual = restantes.splice(mi, 1)[0]; ordem.push(atual);
+      }
+      rotaEstado.pontos = ordem; rotaEstado.inicio = inicio || null;
+      b.disabled = false; mostrarRota(); desenharMapa();
+    };
+    navigator.geolocation ? navigator.geolocation.getCurrentPosition(
+      (p) => montar({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => { aviso('Sem GPS: comecei pela primeira casa da lista.'); montar(null); },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }) : montar(null);
+  }
+  function mostrarRota() {
+    const p = rotaEstado.pontos, ini = rotaEstado.inicio, trechos = [];
+    for (let i = 0; i < p.length; i += 9) trechos.push(p.slice(i, i + 9));
+    const links = trechos.map((t, i) => {
+      const origem = i === 0 ? (ini ? `${ini.lat},${ini.lng}` : '') : `${trechos[i - 1][trechos[i - 1].length - 1].lat},${trechos[i - 1][trechos[i - 1].length - 1].lng}`;
+      const destino = t[t.length - 1], meio = t.slice(0, -1).map((x) => `${x.lat},${x.lng}`).join('|');
+      const url = `https://www.google.com/maps/dir/?api=1${origem ? '&origin=' + origem : ''}&destination=${destino.lat},${destino.lng}${meio ? '&waypoints=' + encodeURIComponent(meio) : ''}&travelmode=driving`;
+      return `<a class="btn btn-pri btn-bloco" style="margin-top:8px" href="${url}" target="_blank" rel="noopener">Abrir ${trechos.length > 1 ? `trecho ${i + 1} de ${trechos.length}` : 'rota'} no Google Maps</a>`;
+    }).join('');
+    const vei = S.veiculos.find((v) => String(v.id) === rotaEstado.veiculo);
+    const total = p.reduce((s, x, i) => s + (i ? distKm(p[i - 1], x) : (ini ? distKm(ini, x) : 0)), 0);
+    $('#rota-res').innerHTML = `<p class="mudo" style="margin:12px 0 6px">${p.length} parada(s) · cerca de ${total.toFixed(1)} km em linha reta${vei ? ' · ' + esc(rotuloVeiculo(vei)) : ''}</p>
+      <ol style="margin:0;padding-left:22px;font-size:14px;line-height:1.6">${p.map((x) => `<li>${esc(x.nome)} <span class="mudo">${esc(x.referencia || x.bairro || '')}</span></li>`).join('')}</ol>${links}
+      <p class="mudo pequeno">O Google Maps precisa de internet para traçar o caminho.</p>`;
+  }
+
+  function telaLocalidadesEditar() {
+    $('#tela').innerHTML = `<p class="mudo">Confira os nomes, acrescente as que faltam e preencha quantos eleitores o TSE registra em cada uma.</p>
+      <div id="locs">${S.localidades.map((l) => `<div class="cartao" data-loc="${l.id}">
+        <label class="campo">Nome<input name="nome" value="${esc(l.nome)}"></label>
+        <div class="grade2"><label class="campo">Zona<select name="zona"><option value="urbana" ${l.zona === 'urbana' ? 'selected' : ''}>Urbana</option><option value="rural" ${l.zona === 'rural' ? 'selected' : ''}>Rural</option></select></label>
+        <label class="campo">Eleitores (TSE)<input name="tse" type="number" min="0" value="${l.eleitores_tse != null ? l.eleitores_tse : ''}"></label></div>
+        <div class="linha-btns"><button class="btn btn-tracejado" data-gps>${icone('pino')} ${l.lat ? 'Centro marcado ✓' : 'Marcar centro aqui'}</button><button class="btn btn-pri" data-salvar>Salvar</button><button class="btn btn-perigo" data-apagar>Apagar</button></div>
+      </div>`).join('')}</div>
+      <div class="cartao"><h2>Nova localidade</h2>
+        <label class="campo">Nome<input id="n-nome" placeholder="Ex.: Vila de ..."></label>
+        <label class="campo">Zona<select id="n-zona"><option value="rural">Rural</option><option value="urbana">Urbana</option></select></label>
+        <button class="btn btn-pri btn-bloco" id="b-nova">Adicionar</button></div>`;
+    const precisaNet = () => { if (!navigator.onLine) { aviso('Precisa de internet.'); return true; } return false; };
+    $$('[data-loc]').forEach((cx) => {
+      const id = Number(cx.dataset.loc), l = S.localidades.find((x) => x.id === id);
+      $('[data-salvar]', cx).onclick = async () => {
+        if (precisaNet()) return;
+        const tse = $('[name=tse]', cx).value;
+        const { error } = await S.sb.from('localidades').update({ nome: $('[name=nome]', cx).value.trim(), zona: $('[name=zona]', cx).value, eleitores_tse: tse === '' ? null : Number(tse) }).eq('id', id);
+        aviso(error ? 'Erro: ' + error.message : 'Localidade salva.');
+        if (!error) sincronizar(true);
+      };
+      $('[data-gps]', cx).onclick = () => {
+        if (precisaNet()) return;
+        navigator.geolocation.getCurrentPosition(async (p) => {
+          const { error } = await S.sb.from('localidades').update({ lat: p.coords.latitude, lng: p.coords.longitude }).eq('id', id);
+          aviso(error ? 'Erro: ' + error.message : 'Centro da localidade marcado.');
+          if (!error) { l.lat = p.coords.latitude; l.lng = p.coords.longitude; $('[data-gps]', cx).lastChild.textContent = ' Centro marcado ✓'; }
+        }, () => aviso('Não consegui o GPS.'), { enableHighAccuracy: true, timeout: 20000 });
+      };
+      $('[data-apagar]', cx).onclick = async () => {
+        if (precisaNet()) return;
+        if (S.eleitores.some((e) => e.localidade_id === id)) return aviso('Tem cadastros nesta localidade. Mude-os antes de apagar.', 5000);
+        if (!(await confirmar('Apagar localidade?', l.nome, 'Apagar', true))) return;
+        const { error } = await S.sb.from('localidades').delete().eq('id', id);
+        if (error) return aviso('Erro: ' + error.message);
+        S.localidades = S.localidades.filter((x) => x.id !== id); await salvar('localidades'); desenhar('localidadesEditar');
+      };
+    });
+    $('#b-nova').onclick = async () => {
+      if (precisaNet()) return;
+      const nome = $('#n-nome').value.trim(); if (!nome) return aviso('Escreva o nome.');
+      const { data, error } = await S.sb.from('localidades').insert({ nome, zona: $('#n-zona').value, ordem: 500 }).select().single();
+      if (error) return aviso('Erro: ' + error.message);
+      if (!S.localidades.some((x) => x.id === data.id)) S.localidades.push(data);
+      await salvar('localidades'); desenhar('localidadesEditar');
+    };
+  }
+
+  // ---------- tela: veículos ----------
+  const TIPOS = { passeio: 'Passeio', van: 'Van / micro-ônibus', onibus: 'Ônibus' };
+  const rotuloVeiculo = (v) => `${TIPOS[v.tipo] || v.tipo}${v.modelo ? ' · ' + v.modelo : ''}${v.motorista ? ' · ' + v.motorista : ''}`;
+  function telaVeiculos() {
+    const cont = (t) => S.veiculos.filter((v) => v.tipo === t).length;
+    $('#tela').innerHTML = `<div class="grade3" style="margin-bottom:12px">
+        <div class="mini"><b>${cont('passeio')}</b><span>passeio</span></div><div class="mini"><b>${cont('van')}</b><span>vans</span></div><div class="mini"><b>${cont('onibus')}</b><span>ônibus</span></div></div>
+      ${S.veiculos.map((v) => `<div class="cartao">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>${esc(v.modelo || 'Sem modelo')}${v.placa ? ' · ' + esc(v.placa) : ''}</b><span class="selo offline">${esc((TIPOS[v.tipo] || '').toUpperCase())}</span></div>
+        <div class="mudo" style="margin-top:4px">Motorista: ${esc(v.motorista || '—')}${v.contato ? ' · ' + esc(v.contato) : ''}</div>
+        ${v.observacao ? `<div class="mudo">${esc(v.observacao)}</div>` : ''}
+        <div class="linha-btns" style="margin-top:10px">${v.contato ? `<a class="btn btn-ok" href="${telLink(v.contato)}">${icone('fone')} Ligar</a>` : ''}<button class="btn btn-sec" data-ed="${v.id}">Editar</button><button class="btn btn-perigo" data-del="${v.id}">Apagar</button></div></div>`).join('') || '<div class="cartao vazio">Nenhum veículo cadastrado.</div>'}
+      <form class="cartao" id="f-vei"><h2 id="f-vei-t">Adicionar veículo</h2>
+        <div class="grade2">
+          <label class="campo">Motorista<input name="motorista"></label>
+          <label class="campo">Contato<input name="contato" type="tel"></label>
+          <label class="campo">Tipo<select name="tipo"><option value="passeio">Passeio</option><option value="van">Van / micro-ônibus</option><option value="onibus">Ônibus</option></select></label>
+          <label class="campo">Modelo<input name="modelo"></label>
+          <label class="campo">Placa<input name="placa" autocapitalize="characters"></label>
+          <label class="campo">Observação<input name="observacao"></label>
+        </div>
+        <button class="btn btn-pri btn-bloco" type="submit">Salvar veículo</button></form>`;
+    const f = $('#f-vei'); let editando = null;
+    $$('[data-ed]').forEach((b) => b.onclick = () => {
+      const v = S.veiculos.find((x) => String(x.id) === b.dataset.ed); editando = v.id;
+      ['motorista', 'contato', 'tipo', 'modelo', 'placa', 'observacao'].forEach((k) => { f[k].value = v[k] || (k === 'tipo' ? 'passeio' : ''); });
+      $('#f-vei-t').textContent = 'Editar veículo'; f.scrollIntoView({ behavior: 'smooth' });
+    });
+    $$('[data-del]').forEach((b) => b.onclick = async () => {
+      if (!navigator.onLine) return aviso('Precisa de internet.');
+      if (!(await confirmar('Apagar veículo?', '', 'Apagar', true))) return;
+      const { error } = await S.sb.from('veiculos').delete().eq('id', Number(b.dataset.del));
+      if (error) return aviso('Erro: ' + error.message);
+      S.veiculos = S.veiculos.filter((x) => String(x.id) !== b.dataset.del); await salvar('veiculos'); desenhar('veiculos');
+    });
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (!navigator.onLine) return aviso('Precisa de internet.');
+      const d = {}; ['motorista', 'contato', 'tipo', 'modelo', 'placa', 'observacao'].forEach((k) => { d[k] = f[k].value.trim() || null; });
+      d.tipo = d.tipo || 'passeio';
+      const q = editando ? S.sb.from('veiculos').update(d).eq('id', editando) : S.sb.from('veiculos').insert(d);
+      const { data, error } = await q.select().single();
+      if (error) return aviso('Erro: ' + error.message);
+      const i = S.veiculos.findIndex((x) => x.id === data.id); if (i >= 0) S.veiculos[i] = data; else S.veiculos.push(data);
+      await salvar('veiculos'); aviso('Veículo salvo.'); desenhar('veiculos');
+    });
+  }
+
+  // ---------- tela: equipe ----------
+  function estaOnline(id) {
+    const p = S.presenca.find((x) => x.usuario_id === id);
+    return !!(p && Date.now() - new Date(p.visto_em).getTime() < 150000);
+  }
+  function telaEquipe() {
+    const grupos = {};
+    S.eleitores.forEach((e) => { (grupos[e.celular] = grupos[e.celular] || []).push(e); });
+    const repetidos = Object.values(grupos).filter((g) => g.length > 1);
+    const cards = S.perfis.slice().sort((a, b) => (b.papel === 'admin') - (a.papel === 'admin') || a.nome.localeCompare(b.nome)).map((p) => {
+      const pres = S.presenca.find((x) => x.usuario_id === p.id);
+      const meus = S.eleitores.filter((e) => e.cadastrado_por === p.id);
+      const ult = meus.slice().sort((a, b) => String(b.cadastrado_em).localeCompare(String(a.cadastrado_em)))[0];
+      const on = estaOnline(p.id);
+      const selo = !p.ativo ? '<span class="selo bloq">BLOQUEADO</span>' : on ? '<span class="selo online">ON-LINE AGORA</span>' : '<span class="selo offline">DESCONECTADO</span>';
+      return `<div class="cartao">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:16px">${esc(p.nome)}${p.papel === 'admin' ? ' (administrador)' : ''}</b>${selo}</div>
+        <div class="mudo" style="margin-top:4px">Usuário: ${esc(p.usuario)} · ${meus.length} cadastros (${contas(meus).sim} sim)</div>
+        <div class="mudo">${pres ? `${esc(pres.dispositivo || 'Aparelho')} · visto ${esc(dataHora(pres.visto_em))}${pres.pendentes ? ` · ${pres.pendentes} sem enviar` : ''}` : 'Ainda não entrou no app'}</div>
+        ${ult ? `<div class="mudo">Último cadastro: ${esc(dataHora(ult.cadastrado_em))} · ${esc(ult.zona === 'rural' ? nomeLocal(ult.localidade_id) : (ult.bairro || nomeLocal(ult.localidade_id)))}</div>` : ''}
+        ${p.id !== S.perfil.id ? `<div class="linha-btns" style="margin-top:10px">
+          <button class="btn btn-sec" data-ver="${p.id}">Ver cadastros</button>
+          <button class="btn btn-sec" data-senha="${p.id}">Nova senha</button>
+          <button class="btn ${p.ativo ? 'btn-perigo' : 'btn-ok'}" data-bloq="${p.id}">${p.ativo ? 'Bloquear' : 'Desbloquear'}</button></div>` : ''}
+      </div>`;
+    }).join('');
+    $('#tela').innerHTML = `
+      <button class="btn btn-pri btn-bloco" id="b-novo-acesso" style="margin-bottom:12px">${icone('mais')} Criar acesso para a equipe</button>
+      ${cards}
+      <div class="rotulo">Tentativas de alteração</div>
+      <div class="lista">${S.ocorrencias.slice(0, 30).map((o) => `<div class="item" style="cursor:default"><div class="corpo"><div class="t" style="white-space:normal">${esc(nomePerfil(o.usuario_id))} · ${esc(o.acao)}</div><div class="s">${esc(o.detalhe || '')} · ${esc(dataHora(o.em))}</div></div></div>`).join('') || '<div class="vazio">Nenhuma tentativa registrada.</div>'}</div>
+      <div class="rotulo">Repetidos (mesmo celular) para você decidir</div>
+      <div class="lista">${repetidos.map((g) => g.map((e) => `<div class="item" style="cursor:default"><div class="corpo"><div class="t">${esc(e.nome)}</div><div class="s">${esc(fmtCel(e.celular))} · por ${esc(nomePerfil(e.cadastrado_por))} · ${esc(dataHora(e.cadastrado_em))}</div></div><button class="btn btn-perigo" style="min-height:40px;font-size:13px" data-rep="${esc(e.id)}">Apagar este</button></div>`).join('')).join('') || '<div class="vazio">Nenhum repetido.</div>'}</div>`;
+
+    $('#b-novo-acesso').onclick = modalNovoAcesso;
+    $$('[data-ver]').forEach((b) => b.onclick = () => { Object.assign(filtro, { busca: '', loc: '', int: '', votou: '', por: b.dataset.ver }); ir('lista'); });
+    $$('[data-bloq]').forEach((b) => b.onclick = async () => {
+      if (!navigator.onLine) return aviso('Precisa de internet.');
+      const p = S.perfis.find((x) => x.id === b.dataset.bloq);
+      if (p.ativo && !(await confirmar(`Bloquear ${p.nome}?`, 'A pessoa sai do app na hora e não consegue mais entrar. Os cadastros dela continuam.', 'Bloquear', true))) return;
+      const { error } = await S.sb.from('perfis').update({ ativo: !p.ativo }).eq('id', p.id);
+      if (error) return aviso('Erro: ' + error.message);
+      p.ativo = !p.ativo; await salvar('perfis'); desenhar('equipe');
+    });
+    $$('[data-senha]').forEach((b) => b.onclick = () => {
+      const p = S.perfis.find((x) => x.id === b.dataset.senha);
+      const m = abrirModal(`<h2>Nova senha para ${esc(p.nome)}</h2>
+        <label class="campo">Senha (6 letras ou números)<input id="ns" maxlength="6" autocapitalize="none"></label>
+        <div class="linha-btns"><button class="btn btn-sec" data-fechar>Cancelar</button><button class="btn btn-pri" id="ok">Trocar senha</button></div>`);
+      $('#ok', m).onclick = async () => {
+        const s = $('#ns', m).value;
+        if (!senhaValida(s)) return aviso('A senha precisa ter exatamente 6 letras ou números.');
+        const { error } = await S.sb.rpc('redefinir_senha', { p_usuario_id: p.id, p_senha: s });
+        if (error) return aviso('Erro: ' + error.message);
+        fecharModal(); aviso(`Senha trocada. Passe para ${p.nome}: ${s}`, 8000);
+      };
+    });
+    $$('[data-rep]').forEach((b) => b.onclick = async () => {
+      if (!navigator.onLine) return aviso('Precisa de internet.');
+      if (!(await confirmar('Apagar este cadastro repetido?', 'O outro continua.', 'Apagar', true))) return;
+      const { error } = await S.sb.from('eleitores').delete().eq('id', b.dataset.rep);
+      if (error) return aviso('Erro: ' + error.message);
+      S.eleitores = S.eleitores.filter((x) => x.id !== b.dataset.rep); await salvar('eleitores'); desenhar('equipe');
+    });
+  }
+
+  function modalNovoAcesso() {
+    const m = abrirModal(`<h2>Criar acesso para a equipe</h2>
+      <label class="campo">Nome da pessoa<input id="na-nome"></label>
+      <label class="campo">Usuário (sem espaço, ex.: maria.souza)<input id="na-user" autocapitalize="none"></label>
+      <label class="campo">Senha (6 letras ou números)<input id="na-senha" maxlength="6" autocapitalize="none"></label>
+      <div class="linha-btns"><button class="btn btn-sec" data-fechar>Cancelar</button><button class="btn btn-pri" id="na-ok">Criar acesso</button></div>`);
+    $('#na-ok', m).onclick = async () => {
+      const nome = $('#na-nome', m).value.trim();
+      const usuario = normTxt($('#na-user', m).value).replace(/[^a-z0-9._-]/g, '');
+      const senha = $('#na-senha', m).value;
+      if (nome.length < 2 || usuario.length < 3) return aviso('Preencha nome e usuário (mínimo 3 letras).');
+      if (!senhaValida(senha)) return aviso('A senha precisa ter exatamente 6 letras ou números.');
+      if (S.perfis.some((p) => p.usuario === usuario)) return aviso('Esse usuário já existe.');
+      if (!navigator.onLine) return aviso('Precisa de internet.');
+      const b = $('#na-ok', m); b.disabled = true; b.textContent = 'Criando…';
+      try {
+        // cliente separado: cria a conta sem tirar o administrador do app
+        const tmp = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'cv-tmp' } });
+        const { data, error } = await tmp.auth.signUp({ email: emailDe(usuario), password: senha });
+        if (error) throw error;
+        if (!data.user || (data.user.identities && data.user.identities.length === 0)) throw new Error('Esse usuário já existe.');
+        const r = await S.sb.from('perfis').insert({ id: data.user.id, nome, usuario, papel: 'equipe' }).select().single();
+        if (r.error) throw r.error;
+        if (!S.perfis.some((p) => p.id === r.data.id)) S.perfis.push(r.data);
+        await salvar('perfis'); fecharModal();
+        abrirModal(`<h2>Acesso criado</h2><p class="mudo">Passe estes dados para ${esc(nome)}:</p>
+          <div class="cartao" style="background:var(--fundo);font-size:18px">Usuário: <b>${esc(usuario)}</b><br>Senha: <b>${esc(senha)}</b></div>
+          <p class="mudo pequeno">Link do app: ${esc(location.origin + location.pathname)}</p>
+          <button class="btn btn-pri btn-bloco" data-fechar>Pronto</button>`);
+        desenhar('equipe');
+      } catch (err) { b.disabled = false; b.textContent = 'Criar acesso'; aviso(err.message || String(err), 6000); }
+    };
+  }
+
+  // ---------- tela: ECA ----------
+  function carregarECA() {
+    if (S.ecaCarregado) return Promise.resolve();
+    return new Promise((ok, erro) => {
+      const s = document.createElement('script'); s.src = 'js/eca.js';
+      s.onload = () => {
+        const art = []; let atual = '';
+        window.ECA_TEXTO.forEach((p, i) => { const mm = p.match(/^Art\.\s*([\dº°]+(?:-[A-Z])?)/); if (mm) atual = 'Art. ' + mm[1]; art[i] = atual; });
+        window.ECA_ART = art; window.ECA_NORM = window.ECA_TEXTO.map(normTxt);
+        S.ecaCarregado = true; ok();
+      };
+      s.onerror = () => erro(new Error('Não consegui abrir o ECA.'));
+      document.head.appendChild(s);
+    });
+  }
+  function telaECA() {
+    $('#tela').innerHTML = `<div class="busca"><input id="eca-q" type="search" placeholder="Buscar no ECA (ex.: conselho tutelar, art. 136)"></div>
+      <div class="filtros">${[['131', 'Conselho Tutelar'], ['136', 'Atribuições'], ['4º', 'Dever de todos'], ['98', 'Medidas de proteção'], ['101', 'Quais medidas'], ['139', 'Eleição do CT']].map(([a, t]) => `<button class="btn btn-sec" style="min-height:40px;font-size:13px;white-space:nowrap" data-art="${a}">Art. ${a} · ${t}</button>`).join('')}</div>
+      <div id="eca-res"><div class="vazio">Carregando o ECA…</div></div>`;
+    carregarECA().then(() => {
+      $('#eca-res').innerHTML = `<div class="vazio">Lei nº 8.069/1990, texto consolidado do Planalto (cópia de ${esc(window.ECA_CAPTURA)}). Funciona sem internet.</div>`;
+      $('#eca-q').addEventListener('input', (e) => buscarECA(e.target.value));
+      $$('[data-art]').forEach((b) => b.onclick = () => mostrarArtigo('Art. ' + b.dataset.art));
+    }).catch((e) => { $('#eca-res').innerHTML = `<div class="vazio">${esc(e.message)}</div>`; });
+  }
+  function realcar(txt, q) {
+    if (!q) return esc(txt);
+    const n = normTxt(txt), i = n.indexOf(q);
+    if (i < 0) return esc(txt);
+    return esc(txt.slice(0, i)) + '<mark>' + esc(txt.slice(i, i + q.length)) + '</mark>' + esc(txt.slice(i + q.length));
+  }
+  function buscarECA(qBruto) {
+    const q = normTxt(qBruto); const caixa = $('#eca-res');
+    const art = q.match(/^art\.?\s*(\d+[º°]?(?:-[a-z])?)$/);
+    if (art) return mostrarArtigo('Art. ' + art[1].toUpperCase().replace('°', 'º'));
+    if (q.length < 3) { caixa.innerHTML = '<div class="vazio">Digite pelo menos 3 letras.</div>'; return; }
+    const res = [];
+    window.ECA_NORM.forEach((t, i) => { if (res.length < 60 && t.includes(q)) res.push(i); });
+    caixa.innerHTML = res.length ? res.map((i) => `<button class="eca-res" style="display:block;width:100%;text-align:left;border:0;cursor:pointer" data-ver="${esc(window.ECA_ART[i])}"><div class="art">${esc(window.ECA_ART[i] || 'Disposições')}</div>${realcar(window.ECA_TEXTO[i], q)}</button>`).join('')
+      : '<div class="vazio">Nada encontrado.</div>';
+    $$('[data-ver]', caixa).forEach((b) => b.onclick = () => mostrarArtigo(b.dataset.ver));
+  }
+  function mostrarArtigo(rotulo) {
+    const alvo = rotulo.replace(/\s+/g, ' ');
+    const semGrau = (s) => s.replace(/[º°]/g, '');
+    const ini = window.ECA_ART.findIndex((a) => semGrau(a) === semGrau(alvo));
+    const caixa = $('#eca-res');
+    if (ini < 0) { caixa.innerHTML = '<div class="vazio">Artigo não encontrado (pode ter sido revogado).</div>'; return; }
+    let fim = ini; while (fim + 1 < window.ECA_TEXTO.length && window.ECA_ART[fim + 1] === window.ECA_ART[ini]) fim++;
+    caixa.innerHTML = `<div class="eca-res"><div class="art">${esc(window.ECA_ART[ini])}</div>${window.ECA_TEXTO.slice(ini, fim + 1).map((p) => `<p style="margin:0 0 8px">${esc(p)}</p>`).join('')}</div>
+      <div class="linha-btns"><button class="btn btn-sec" id="ant">← Artigo anterior</button><button class="btn btn-sec" id="prox">Próximo artigo →</button></div>`;
+    $('#ant').onclick = () => { let i = ini - 1; while (i > 0 && window.ECA_ART[i] === window.ECA_ART[ini]) i--; if (i >= 0 && window.ECA_ART[i]) mostrarArtigo(window.ECA_ART[i]); };
+    $('#prox').onclick = () => { if (window.ECA_ART[fim + 1]) mostrarArtigo(window.ECA_ART[fim + 1]); };
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- exportar ----------
+  function exportarCSV() {
+    const cab = ['Nome', 'Celular', 'Zona', 'Localidade', 'Endereço', 'Número', 'Bairro', 'Referência', 'Latitude', 'Longitude', 'Votam na casa', 'Intenção', 'Já votou', 'Cadastrado por', 'Cadastrado em'];
+    const cel = (v) => { const s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const linhas = S.eleitores.map((e) => [e.nome, fmtCel(e.celular), e.zona, nomeLocal(e.localidade_id), e.endereco, e.numero, e.bairro, e.referencia, e.lat, e.lng, e.votantes_casa, e.intencao, e.ja_votou ? 'sim' : 'não', nomePerfil(e.cadastrado_por), new Date(e.cadastrado_em).toLocaleString('pt-BR')].map(cel).join(';'));
+    const blob = new Blob(['﻿' + [cab.join(';')].concat(linhas).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = `cadastros-${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    aviso('Planilha baixada (abre no Excel).');
+  }
+
+  // ---------- instalação e atualizações ----------
+  function registrarSW() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      reg.addEventListener('updatefound', () => {
+        const novo = reg.installing;
+        novo && novo.addEventListener('statechange', () => {
+          if (novo.state === 'installed' && navigator.serviceWorker.controller) {
+            const m = abrirModal(`<h2>Nova versão do app</h2><p class="mudo">Tem uma atualização pronta.</p>
+              <button class="btn btn-pri btn-bloco" id="atu">Atualizar agora</button>`);
+            $('#atu', m).onclick = () => { novo.postMessage('ativar'); };
+          }
+        });
+      });
+    }).catch((e) => console.warn('SW', e));
+    let recarregou = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!recarregou) { recarregou = true; location.reload(); } });
+  }
+
+  window.addEventListener('DOMContentLoaded', () => { iniciar().catch((e) => { console.error(e); aviso('Erro ao iniciar: ' + e.message, 8000); }); });
+  window.__CV = S; // para teste
+})();

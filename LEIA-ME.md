@@ -1,0 +1,64 @@
+# Cadastrador de Votos — Eleição do Conselho Tutelar 2027 · Curuçá/PA
+
+Controle interno da campanha. Desenvolvido por **RCMsistemas**.
+
+O app funciona no celular e no computador, com ou sem internet. Ele tem duas partes:
+
+- **o app**, que fica no seu GitHub (de graça, pelo GitHub Pages);
+- **o servidor**, onde ficam os dados de todos, que fica no Supabase (plano grátis). Use um projeto **novo e só da campanha**, separado do Rede Protege.
+
+---
+
+## Parte 1 — Servidor (Supabase), uns 10 minutos
+
+1. Entre em **supabase.com** com a sua conta. Na organização **RCMsistemas**, clique em **New project**.
+   - Nome: `cadastrador-votos`
+   - Região: **South America (São Paulo)**
+   - Crie uma senha do banco e guarde.
+2. Quando o projeto ficar pronto, abra **SQL Editor** > **New query**. Cole todo o conteúdo do arquivo `supabase/setup.sql` e clique em **Run**. A mensagem deve ser "Success".
+3. Vá em **Authentication** > **Sign In / Providers** > **Email**. **Desligue** a opção **Confirm email** e salve. Ninguém recebe e-mail: o login é só por usuário e senha.
+4. Vá em **Project Settings** > **API** e copie:
+   - o **Project URL**, que começa com `https://` e termina em `.supabase.co`;
+   - a chave **anon public**, ou **Publishable key**.
+
+## Parte 2 — App (GitHub), uns 10 minutos
+
+1. No GitHub (conta **Ricardo695**), clique em **New repository**.
+   - Nome: `cadastrador-de-votos`
+   - Marque **Public**, que é o que permite usar o GitHub Pages grátis.
+2. Clique em **uploading an existing file** e arraste **todo o conteúdo** desta pasta. Envie as pastas também (css, js, vendor, icons, supabase), não a pasta de fora. Depois clique em **Commit changes**.
+3. No repositório, abra `js/config.js`, clique no lápis (editar) e cole:
+   - o Project URL entre as aspas de `SUPABASE_URL`;
+   - a chave entre as aspas de `SUPABASE_ANON_KEY`.
+
+   Clique em **Commit changes**. Essa chave pode ficar pública: quem protege os dados são as regras de segurança do banco.
+4. Vá em **Settings** > **Pages**. Em **Branch**, escolha `main` e `/ (root)` e clique em **Save**. Em 1 ou 2 minutos aparece o link, algo como `https://ricardo695.github.io/cadastrador-de-votos/`.
+
+## Parte 3 — Primeiro acesso (faça logo)
+
+1. Abra o link e toque em **Primeiro acesso do administrador**. Crie o seu usuário com uma senha de 6 letras ou números. Isso só funciona uma vez: quem fizer primeiro vira o administrador, por isso faça logo.
+2. Em **Equipe** > **Criar acesso para a equipe**, crie o usuário e a senha de cada pessoa e mande para ela junto com o link.
+3. Para instalar:
+   - no celular, abra o link no Chrome e toque em **⋮** > **Adicionar à tela inicial**;
+   - no computador, use o ícone de instalar na barra de endereço do Chrome ou do Edge.
+
+---
+
+## Como funciona
+
+- **Sem internet:** o primeiro login precisa de internet. Depois disso, o app abre e cadastra sem sinal, e os cadastros sobem sozinhos quando a internet volta.
+- **Pessoa repetida:** o celular identifica cada pessoa. Se alguém tentar cadastrar o mesmo celular, aparece "ELEITOR CADASTRADO POR (nome)".
+  - Se dois aparelhos cadastrarem a mesma pessoa sem internet, isso aparece para você em **Equipe** > **Repetidos**.
+  - Nome igual com celular diferente: o app pergunta se é outra pessoa.
+- **O que só você tem:** painel com a meta, mapa e rotas, veículos, equipe e aparelhos, ECA, edição da página do candidato e exportação para planilha.
+- **A equipe** cadastra, vê os próprios cadastros e a página "Quem é o candidato", e marca quem já votou. Se tentar alterar ou apagar, aparece o seu número e a tentativa fica registrada para você.
+- **Bloquear alguém:** em **Equipe**, toque em **Bloquear**. A pessoa sai do app na hora.
+- **ECA:** texto consolidado do Planalto, copiado em 04/11/2026, que funciona sem internet. Quando a lei mudar, peça uma atualização.
+- **Mapa sem internet:** mostra só as áreas que já foram abertas antes naquele aparelho. Abra o mapa das localidades com internet antes de ir para o interior.
+
+## Cuidados
+
+- **Plano grátis do Supabase:** se o projeto ficar **7 dias sem uso**, ele pausa. Para voltar, entre no supabase.com e clique em **Restore**. Os dados não se perdem.
+- **Dados das pessoas (LGPD):** só cadastre quem autorizar (a caixa de autorização é obrigatória). Depois da eleição, apague os dados no Supabase.
+- **No dia da eleição**, o transporte de eleitores é proibido (Resolução CONANDA 231/2022). O app não faz escala de carro para buscar eleitor.
+- **Atualizações:** quando receber uma versão nova, envie os arquivos para o mesmo repositório. **Não troque o seu `js/config.js`.** Os aparelhos mostram "Nova versão do app — Atualizar agora".
