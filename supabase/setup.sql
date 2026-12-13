@@ -54,7 +54,7 @@ create index if not exists eleitores_localidade_idx on public.eleitores(localida
 
 create table if not exists public.veiculos (
   id          bigserial primary key,
-  tipo        text not null check (tipo in ('passeio','van','onibus')),
+  tipo        text not null check (tipo in ('passeio','van','microonibus','onibus')),
   modelo      text,
   placa       text,
   motorista   text,
@@ -131,8 +131,8 @@ create or replace function public.redefinir_senha(p_usuario_id uuid, p_senha tex
 language plpgsql security definer set search_path = public, auth, extensions as $$
 begin
   if not is_admin() then raise exception 'Só o administrador pode fazer isso.'; end if;
-  if p_senha !~ '^[A-Za-z0-9]{6}$' then raise exception 'A senha precisa ter 6 letras ou números.'; end if;
-  update auth.users set encrypted_password = crypt(p_senha, gen_salt('bf')), updated_at = now()
+  if p_senha !~ '^[A-Za-z0-9]{4}$' then raise exception 'A senha precisa ter 4 letras ou números.'; end if;
+  update auth.users set encrypted_password = crypt(p_senha || '#CV27rcm', gen_salt('bf')), updated_at = now()
    where id = p_usuario_id;
 end $$;
 

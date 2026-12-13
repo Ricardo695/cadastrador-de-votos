@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '1.0.0';
+  const VERSAO = '1.1.0';
   const C = window.CONFIG || {};
   const CENTRO_CURUCA = [-0.7339, -47.855];
 
@@ -74,8 +74,13 @@
       if (v !== null) S[k] = v;
     }
     S.admin = !!(S.perfil && S.perfil.papel === 'admin');
+    ordenarLocalidades();
   }
   const salvar = (k) => Local.gravar(k, S[k]).catch((e) => console.warn('gravar', k, e));
+  // Sede (zona urbana) primeiro, depois as localidades em ordem alfabética.
+  function ordenarLocalidades() {
+    S.localidades.sort((a, b) => (a.zona === 'urbana' ? 0 : 1) - (b.zona === 'urbana' ? 0 : 1) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  }
 
   // ---------- avisos e modais ----------
   let avisoTimer = null;
@@ -91,7 +96,10 @@
     $$('[data-fechar]', m).forEach((b) => b.addEventListener('click', fecharModal));
     return m;
   }
-  function fecharModal() { const m = $('#modal'); m.hidden = true; m.innerHTML = ''; }
+  function fecharModal() {
+    if (S.mapaModal) { S.mapaModal.remove(); S.mapaModal = null; }
+    const m = $('#modal'); m.hidden = true; m.innerHTML = '';
+  }
   function confirmar(titulo, texto, rotuloSim, perigo) {
     return new Promise((ok) => {
       const m = abrirModal(`<h2>${esc(titulo)}</h2><p class="mudo">${esc(texto)}</p>
@@ -191,7 +199,7 @@
     const pendentes = S.eleitores.filter((e) => e._pendente && !ele.some((x) => x.id === e.id) &&
       S.fila.some((f) => f.op === 'inserir' && f.id === e.id));
     S.eleitores = ele.concat(pendentes);
-    S.perfis = per; S.localidades = loc;
+    S.perfis = per; S.localidades = loc; ordenarLocalidades();
     if (cand.data) S.candidato = cand.data;
     const eu = per.find((p) => p.id === S.perfil.id);
     if (eu) { S.perfil = eu; S.admin = eu.papel === 'admin'; }
@@ -255,6 +263,7 @@
         if (!novo.ativo) return bloqueadoPeloAdmin();
       }
     }
+    if (tabela === 'localidades') ordenarLocalidades();
     salvar(tabela);
     redesenharSeLeitura();
   }
@@ -291,7 +300,11 @@
 
   // ---------- entrada ----------
   const emailDe = (usuario) => `${normTxt(usuario).replace(/[^a-z0-9._-]/g, '')}@${C.EMAIL_DOMINIO}`;
-  const senhaValida = (s) => /^[A-Za-z0-9]{6}$/.test(s);
+  // Senha de 4 letras/números. O servidor exige no mínimo 6, então o app completa por dentro
+  // (o mesmo complemento está na função redefinir_senha do banco). Senhas antigas de 6 continuam valendo.
+  const COMPLEMENTO = '#CV27rcm';
+  const senhaValida = (s) => /^[A-Za-z0-9]{4}$/.test(s);
+  const senhaReal = (s) => (s.length === 4 ? s + COMPLEMENTO : s);
 
   async function buscarPerfil(id) {
     const { data, error } = await S.sb.from('perfis').select('*').eq('id', id).maybeSingle();
@@ -303,6 +316,7 @@
     window.addEventListener('online', () => { S.online = true; status(); sincronizar(); pulso().catch(() => {}); });
     window.addEventListener('offline', () => { S.online = false; status(); });
     $('#btn-voltar').addEventListener('click', voltar);
+    $('#btn-sair').addEventListener('click', () => { if (S.perfil) sair(); });
     registrarSW();
 
     if (!C.SUPABASE_URL || !C.SUPABASE_ANON_KEY) return telaSemConfig();
@@ -343,6 +357,7 @@
     const pend = S.fila.filter((f) => f.usuario === S.perfil.id).length;
     if (pend && !(await confirmar('Ainda tem cadastros sem enviar',
       `${pend} cadastro(s) ainda não subiram. Se sair agora, eles ficam guardados neste aparelho e sobem quando você entrar de novo com internet.`, 'Sair mesmo assim', true))) return;
+    if (!pend && !(await confirmar('Sair do aplicativo?', 'Para entrar de novo você vai precisar do usuário, da senha e de internet.', 'Sair'))) return;
     desligarTempoReal(); clearInterval(S.pulso);
     try { await S.sb.auth.signOut(); } catch (e) { /* ok */ }
     S.perfil = null; S.admin = false; await salvar('perfil');
@@ -391,7 +406,7 @@
   const TITULOS = {
     painel: 'Painel da campanha', inicio: 'Cadastrador de Votos', cadastro: 'Novo cadastro', lista: 'Eleitores',
     eleitor: 'Cadastro', candidato: 'Quem é o candidato', candidatoEditar: 'Editar candidato', localidades: 'Localidades e rotas',
-    localidadesEditar: 'Editar localidades', veiculos: 'Veículos da campanha', equipe: 'Equipe e aparelhos', eca: 'Consultar o ECA'
+    localidadesEditar: 'Editar localidades', veiculos: 'Veículos', equipe: 'Equipe e aparelhos', eca: 'Consultar o ECA'
   };
   const SO_ADMIN = ['painel', 'localidades', 'localidadesEditar', 'veiculos', 'equipe', 'eca', 'candidatoEditar'];
   function desenhar(rota, params) {
@@ -415,7 +430,7 @@
       <h1>ELEIÇÃO DO CONSELHO TUTELAR 2027</h1>
       <div class="cid">Curuçá · Pará</div>
       <div class="data">Domingo, 3 de outubro de 2027</div>
-      <div class="cand"><span class="num-urna">Nº ${esc(c.numero || '[00]')}</span><b>${esc(c.nome || 'Ricardo Monteiro')}</b></div>
+      <div class="cand"><span class="num-urna">Nº ${esc(c.numero || '00')}</span><b>${esc(c.nome || 'Ricardo Monteiro')}</b></div>
     </div>`;
   }
 
@@ -433,7 +448,7 @@
         <h2>Entrar</h2>
         ${msg ? `<p class="mudo" style="color:#9A3412">${esc(msg)}</p>` : ''}
         <label class="campo">Usuário<input name="usuario" autocomplete="username" autocapitalize="none" required></label>
-        <label class="campo">Senha (6 caracteres, letras e números)<input name="senha" type="password" autocomplete="current-password" maxlength="6" required></label>
+        <label class="campo">Senha (4 caracteres, letras e números)<input name="senha" type="password" autocomplete="current-password" maxlength="6" required></label>
         <button class="btn btn-pri btn-bloco" type="submit">Entrar</button>
         <p class="mudo pequeno" style="text-align:center;margin:12px 0 0">Esqueceu a senha? Fale com o administrador: ${esc(telefoneAdmin())}</p>
       </form>
@@ -449,7 +464,7 @@
       if (!navigator.onLine) return aviso('O primeiro login precisa de internet.');
       const b = $('button[type=submit]', f); b.disabled = true; b.textContent = 'Entrando…';
       try {
-        const { data, error } = await S.sb.auth.signInWithPassword({ email: emailDe(usuario), password: senha });
+        const { data, error } = await S.sb.auth.signInWithPassword({ email: emailDe(usuario), password: senhaReal(senha) });
         if (error) throw new Error('Usuário ou senha incorretos.');
         const p = await buscarPerfil(data.user.id);
         if (!p) { await S.sb.auth.signOut(); return telaLogin('Este usuário ainda não foi liberado pelo administrador.'); }
@@ -471,7 +486,7 @@
         <p class="mudo">Só funciona uma vez: quem fizer isto primeiro vira o administrador total. Faça logo depois de ligar o servidor.</p>
         <label class="campo">Seu nome<input name="nome" required value="Ricardo Monteiro"></label>
         <label class="campo">Usuário (sem espaço)<input name="usuario" required autocapitalize="none" value="ricardo"></label>
-        <label class="campo">Senha (6 caracteres, letras e números)<input name="senha" type="password" maxlength="6" required></label>
+        <label class="campo">Senha (4 caracteres, letras e números)<input name="senha" type="password" maxlength="4" required></label>
         <button class="btn btn-pri btn-bloco" type="submit">Criar meu acesso de administrador</button>
         <button class="btn btn-sec btn-bloco" type="button" id="b-vlt" style="margin-top:8px">Voltar</button>
       </form></div>`;
@@ -479,12 +494,12 @@
     $('#f-pa').addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = e.target, nome = f.nome.value.trim(), usuario = normTxt(f.usuario.value).replace(/[^a-z0-9._-]/g, ''), senha = f.senha.value;
-      if (!senhaValida(senha)) return aviso('A senha precisa ter exatamente 6 letras ou números.');
+      if (!senhaValida(senha)) return aviso('A senha precisa ter exatamente 4 letras ou números.');
       if (!navigator.onLine) return aviso('Precisa de internet.');
       try {
-        let { data, error } = await S.sb.auth.signUp({ email: emailDe(usuario), password: senha });
+        let { data, error } = await S.sb.auth.signUp({ email: emailDe(usuario), password: senhaReal(senha) });
         if (error && /registered|exists/i.test(error.message)) {
-          ({ data, error } = await S.sb.auth.signInWithPassword({ email: emailDe(usuario), password: senha }));
+          ({ data, error } = await S.sb.auth.signInWithPassword({ email: emailDe(usuario), password: senhaReal(senha) }));
         }
         if (error) throw error;
         if (!data.session) throw new Error('No Supabase, desligue "Confirm email" (Authentication > Sign In / Providers > Email) e tente de novo.');
@@ -590,6 +605,85 @@
     $('#b-sair').onclick = sair;
   }
 
+  // ---------- localização (GPS e mapa) ----------
+  const ehComputador = () => !/android|iphone|ipad|mobile/i.test(navigator.userAgent);
+  function mensagemGPS(err) {
+    if (err && err.code === 'semgps') return 'Este aparelho não oferece localização.';
+    if (err && err.code === 'inseguro') return 'A localização só funciona pelo link oficial do app (https).';
+    if (err && err.code === 1) return 'A localização está bloqueada para este app. Libere em: cadeado ao lado do endereço → Localização → Permitir (no celular, ligue também a Localização do aparelho).';
+    if (err && err.code === 2) return ehComputador() ? 'O computador não conseguiu descobrir onde está (ele não tem GPS).' : 'Localização do aparelho desligada ou sem sinal de GPS. Ligue a Localização nas configurações do celular.';
+    return ehComputador() ? 'O computador demorou para responder (ele não tem GPS).' : 'O GPS demorou demais. Vá para fora de casa, longe de telhado, e tente de novo.';
+  }
+  // Tenta GPS de alta precisão por até 20 s guardando a melhor leitura; se falhar, usa a localização comum.
+  function obterPosicao(aoMelhorar) {
+    return new Promise((ok, falha) => {
+      if (!window.isSecureContext) return falha({ code: 'inseguro' });
+      if (!navigator.geolocation) return falha({ code: 'semgps' });
+      let melhor = null, acabou = false, tentouComum = false, idWatch = null;
+      const terminar = (err) => {
+        if (acabou) return; acabou = true;
+        if (idWatch !== null) navigator.geolocation.clearWatch(idWatch);
+        clearTimeout(limite);
+        melhor ? ok(melhor) : falha(err || { code: 3 });
+      };
+      const comum = (errAntes) => {
+        if (tentouComum) return; tentouComum = true;
+        navigator.geolocation.getCurrentPosition((p) => { if (!melhor || p.coords.accuracy < melhor.coords.accuracy) melhor = p; terminar(); },
+          (e) => terminar(melhor ? null : (e.code === 1 ? e : errAntes || e)), { enableHighAccuracy: false, timeout: 15000, maximumAge: 120000 });
+      };
+      idWatch = navigator.geolocation.watchPosition((p) => {
+        if (!melhor || p.coords.accuracy < melhor.coords.accuracy) { melhor = p; if (aoMelhorar) aoMelhorar(p); }
+        if (p.coords.accuracy <= 15) terminar();
+      }, (e) => {
+        if (e.code === 1) return terminar(e);
+        if (!melhor) comum(e);
+      }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+      const limite = setTimeout(() => { if (melhor) terminar(); else comum({ code: 3 }); }, 20000);
+    });
+  }
+  // Janela com mapa: a pessoa toca (ou arrasta o marcador) no lugar certo.
+  function escolherNoMapa(inicio, aoEscolher) {
+    if (!window.L) return aviso('O mapa não carregou neste aparelho.');
+    const m = abrirModal(`<h2>Marcar no mapa</h2>
+      <p class="mudo pequeno" style="margin:0">Toque no lugar da casa. Dá para arrastar o marcador e aproximar com os dedos.</p>
+      <div id="mapa-escolha" class="mapa-modal"></div>
+      <p class="mudo pequeno" id="mapa-info" style="margin:0 0 10px">${navigator.onLine ? 'Nenhum ponto marcado ainda.' : 'Sem internet, o mapa só mostra as áreas já abertas antes neste aparelho.'}</p>
+      <div class="linha-btns"><button class="btn btn-sec" id="b-onde">${icone('pino')} Onde estou</button><button class="btn btn-sec" data-fechar>Cancelar</button></div>
+      <button class="btn btn-pri btn-bloco" id="b-usar-ponto" style="margin-top:8px" disabled>Usar este ponto</button>`);
+    m.onclick = null;
+    const centro = inicio || (() => {
+      const pts = S.eleitores.filter((e) => e.lat);
+      return pts.length ? [pts[pts.length - 1].lat, pts[pts.length - 1].lng] : CENTRO_CURUCA;
+    })();
+    const mapa = L.map('mapa-escolha').setView(centro, inicio ? 17 : 14);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+    S.mapaModal = mapa;
+    let marcador = null, ponto = null;
+    const por = (latlng) => {
+      ponto = latlng;
+      if (!marcador) {
+        marcador = L.marker(latlng, { draggable: true }).addTo(mapa);
+        marcador.on('dragend', () => por(marcador.getLatLng()));
+      } else marcador.setLatLng(latlng);
+      $('#mapa-info', m).textContent = `Ponto: ${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)}`;
+      $('#b-usar-ponto', m).disabled = false;
+    };
+    if (inicio) por(L.latLng(inicio[0], inicio[1]));
+    mapa.on('click', (e) => por(e.latlng));
+    $('#b-onde', m).onclick = async () => {
+      const b = $('#b-onde', m); b.disabled = true; b.lastChild.textContent = ' Procurando…';
+      try {
+        const p = await obterPosicao();
+        const ll = L.latLng(p.coords.latitude, p.coords.longitude);
+        mapa.setView(ll, 17); por(ll);
+        $('#mapa-info', m).textContent += ` · precisão ${Math.round(p.coords.accuracy)} m (arraste se precisar)`;
+      } catch (err) { aviso(mensagemGPS(err), 7000); }
+      b.disabled = false; b.lastChild.textContent = ' Onde estou';
+    };
+    $('#b-usar-ponto', m).onclick = () => { if (!ponto) return; fecharModal(); aoEscolher(ponto.lat, ponto.lng); };
+    setTimeout(() => mapa.invalidateSize(), 250);
+  }
+
   // ---------- tela: cadastro ----------
   function telaCadastro(params) {
     const ed = params.editar ? S.eleitores.find((e) => e.id === params.editar) : null;
@@ -618,8 +712,12 @@
           <label class="campo">Bairro<input name="bairro" value="${esc(f.bairro || '')}"></label>
           <label class="campo">Ponto de referência<input name="referencia" value="${esc(f.referencia || '')}"></label>
         </div>
-        <button type="button" class="btn btn-tracejado btn-bloco" id="b-gps">${icone('pino')}<span>Marcar localização desta casa</span></button>
-        <p class="mudo pequeno" id="gps-info" style="margin:6px 0 0">${f.lat ? `Localização salva (${Number(f.lat).toFixed(5)}, ${Number(f.lng).toFixed(5)})` : 'Use o GPS na porta da casa. Funciona sem internet.'}</p>
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px">Localização da casa</div>
+        <div class="linha-btns">
+          <button type="button" class="btn btn-tracejado" id="b-gps">${icone('pino')}<span>Pelo GPS</span></button>
+          <button type="button" class="btn btn-sec" id="b-mapa">${icone('mapa')}<span>No mapa</span></button>
+        </div>
+        <p class="mudo pequeno" id="gps-info" style="margin:6px 0 0">${f.lat ? `Localização salva (${Number(f.lat).toFixed(5)}, ${Number(f.lng).toFixed(5)})` : 'No celular, use o GPS na porta da casa (funciona sem internet). No computador, use o mapa.'}</p>
       </div>
       <div class="contador"><div class="txt">Além do seu voto, quantas pessoas votam nesta casa?</div>
         <div class="ctrl"><button type="button" id="b-menos" aria-label="Diminuir">−</button><span class="num" id="n-casa">${f.votantes_casa || 0}</span><button type="button" id="b-mais" aria-label="Aumentar">+</button></div></div>
@@ -643,18 +741,31 @@
     const n = $('#n-casa');
     $('#b-menos').onclick = () => { f.votantes_casa = Math.max(0, (f.votantes_casa || 0) - 1); n.textContent = f.votantes_casa; };
     $('#b-mais').onclick = () => { f.votantes_casa = Math.min(30, (f.votantes_casa || 0) + 1); n.textContent = f.votantes_casa; };
-    if (f.lat) { $('#b-gps').classList.add('feito'); $('#b-gps span').textContent = 'Localização marcada ✓'; }
-    $('#b-gps').onclick = () => {
-      if (!navigator.geolocation) return aviso('Este aparelho não tem GPS disponível.');
-      const b = $('#b-gps'); b.disabled = true; $('#b-gps span').textContent = 'Procurando o sinal do GPS…';
-      navigator.geolocation.getCurrentPosition((pos) => {
-        f.lat = pos.coords.latitude; f.lng = pos.coords.longitude;
-        b.disabled = false; b.classList.add('feito'); $('#b-gps span').textContent = 'Localização marcada ✓';
-        $('#gps-info').textContent = `Precisão de ${Math.round(pos.coords.accuracy)} m · (${f.lat.toFixed(5)}, ${f.lng.toFixed(5)})`;
-      }, (err) => {
-        b.disabled = false; $('#b-gps span').textContent = 'Marcar localização desta casa';
-        aviso(err.code === 1 ? 'Permita o acesso à localização nas configurações do navegador.' : 'Não consegui o sinal do GPS. Tente perto da porta, fora de casa.', 5000);
-      }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 });
+    const marcarPonto = (lat, lng, texto) => {
+      f.lat = lat; f.lng = lng;
+      const b = $('#b-gps'); b.disabled = false; b.classList.add('feito'); $('#b-gps span').textContent = 'Marcada ✓';
+      $('#gps-info').innerHTML = esc(texto) + ` · <a href="${mapsPonto(lat, lng)}" target="_blank" rel="noopener">conferir no mapa</a>`;
+    };
+    if (f.lat) { $('#b-gps').classList.add('feito'); $('#b-gps span').textContent = 'Marcada ✓'; }
+    $('#b-mapa').onclick = () => escolherNoMapa(f.lat ? [f.lat, f.lng] : null, (lat, lng) => marcarPonto(lat, lng, 'Ponto marcado no mapa'));
+    $('#b-gps').onclick = async () => {
+      const b = $('#b-gps'); b.disabled = true; b.classList.remove('feito');
+      $('#b-gps span').textContent = 'Procurando…';
+      $('#gps-info').textContent = 'Fique parado perto da porta da casa, de preferência do lado de fora.';
+      try {
+        const pos = await obterPosicao((p) => { $('#b-gps span').textContent = `Sinal: ${Math.round(p.coords.accuracy)} m…`; });
+        const prec = Math.round(pos.coords.accuracy);
+        marcarPonto(pos.coords.latitude, pos.coords.longitude, `Marcado pelo GPS · precisão de ${prec} m`);
+        if (prec > 100) {
+          $('#gps-info').insertAdjacentHTML('afterend', `<div class="gps-alerta" id="gps-alerta">A precisão ficou baixa (${prec} m)${ehComputador() ? ', o que é normal no computador, que não tem GPS' : ''}. Toque em "No mapa" para acertar o ponto da casa.</div>`);
+        }
+      } catch (err) {
+        b.disabled = false; $('#b-gps span').textContent = 'Pelo GPS';
+        $('#gps-info').textContent = '';
+        const msg = mensagemGPS(err);
+        const alerta = $('#gps-alerta'); if (alerta) alerta.remove();
+        $('#gps-info').insertAdjacentHTML('afterend', `<div class="gps-alerta" id="gps-alerta">${esc(msg)} Toque em "No mapa" e escolha o ponto da casa.</div>`);
+      }
     };
     form.celular.addEventListener('blur', () => { if (normCel(form.celular.value).length >= 10) form.celular.value = fmtCel(form.celular.value); });
 
@@ -822,7 +933,7 @@
       <div class="cartao cand-cartao">
         ${c.foto ? `<img class="cand-foto" src="${esc(c.foto)}" alt="Foto de ${esc(c.nome)}">` : '<div class="cand-foto">Foto</div>'}
         <h2 style="font-size:24px;margin:12px 0 6px">${esc(c.nome)}</h2>
-        <div style="display:flex;gap:8px;justify-content:center;align-items:center"><span class="num-urna">Nº ${esc(c.numero || '[00]')}</span><span class="mudo">Conselho Tutelar · Curuçá</span></div>
+        <div style="display:flex;flex-direction:column;gap:8px;align-items:center"><span class="num-urna grande">Nº ${esc(c.numero || '00')}</span><span class="mudo">Conselho Tutelar · Curuçá</span></div>
       </div>
       ${c.bio ? `<div class="rotulo">Sobre mim</div><div class="cartao texto">${esc(c.bio)}</div>` : ''}
       <div class="rotulo">O que faz o Conselho Tutelar</div>
@@ -832,13 +943,61 @@
     if ($('#b-ed')) $('#b-ed').onclick = () => ir('candidatoEditar');
   }
 
+  // Editor de foto: arrastar, aproximar e centralizar dentro do círculo.
+  function editorFoto(src, aoUsar) {
+    const m = abrirModal(`<h2>Ajustar foto</h2>
+      <p class="mudo pequeno">Arraste a foto com o dedo (ou o mouse) para colocar o rosto no círculo. Use a barra para aproximar.</p>
+      <div style="display:flex;justify-content:center;margin:10px 0"><canvas id="cv-foto" width="600" height="600" aria-label="Pré-visualização da foto" style="width:260px;height:260px;border-radius:50%;touch-action:none;cursor:grab;background:#DCE4F2;box-shadow:0 0 0 4px var(--amarelo)"></canvas></div>
+      <label class="campo">Aproximar<input type="range" id="zoom" min="1" max="4" step="0.01" value="1" style="height:32px;padding:0"></label>
+      <div class="linha-btns"><button class="btn btn-sec" id="b-centro">Centralizar</button><button class="btn btn-sec" data-fechar>Cancelar</button></div>
+      <button class="btn btn-pri btn-bloco" id="b-usar" style="margin-top:8px">Usar esta foto</button>`);
+    m.onclick = null; // arrastar não fecha a janela
+    const cv = $('#cv-foto', m), ctx = cv.getContext('2d'), img = new Image();
+    const st = { z: 1, x: 0, y: 0 }; let base = 1, pronto = false;
+    const limitar = () => {
+      const w = img.width * base * st.z, h = img.height * base * st.z;
+      const mx = Math.max(0, (w - cv.width) / 2), my = Math.max(0, (h - cv.height) / 2);
+      st.x = Math.min(mx, Math.max(-mx, st.x)); st.y = Math.min(my, Math.max(-my, st.y));
+    };
+    const pintar = () => {
+      if (!pronto) return; limitar();
+      ctx.fillStyle = '#DCE4F2'; ctx.fillRect(0, 0, cv.width, cv.height);
+      const w = img.width * base * st.z, h = img.height * base * st.z;
+      ctx.drawImage(img, cv.width / 2 - w / 2 + st.x, cv.height / 2 - h / 2 + st.y, w, h);
+    };
+    img.onload = () => { base = Math.max(cv.width / img.width, cv.height / img.height); pronto = true; pintar(); };
+    img.src = src;
+    let arr = null;
+    cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; arr = { x: e.clientX, y: e.clientY, sx: st.x, sy: st.y }; });
+    cv.addEventListener('pointermove', (e) => {
+      if (!arr) return; const k = cv.width / cv.clientWidth;
+      st.x = arr.sx + (e.clientX - arr.x) * k; st.y = arr.sy + (e.clientY - arr.y) * k; pintar();
+    });
+    const soltar = () => { arr = null; cv.style.cursor = 'grab'; };
+    cv.addEventListener('pointerup', soltar); cv.addEventListener('pointercancel', soltar);
+    cv.addEventListener('wheel', (e) => { e.preventDefault(); st.z = Math.min(4, Math.max(1, st.z - e.deltaY * 0.002)); $('#zoom', m).value = st.z; pintar(); }, { passive: false });
+    $('#zoom', m).addEventListener('input', (e) => { st.z = Number(e.target.value); pintar(); });
+    $('#b-centro', m).onclick = () => { st.x = 0; st.y = 0; pintar(); };
+    $('#b-usar', m).onclick = () => {
+      if (!pronto) return;
+      const out = document.createElement('canvas'); out.width = out.height = 480;
+      out.getContext('2d').drawImage(cv, 0, 0, 480, 480);
+      aoUsar(out.toDataURL('image/jpeg', 0.85)); fecharModal();
+    };
+  }
+
   function telaCandidatoEditar() {
     const c = Object.assign({ nome: '', numero: '', telefone: telefoneAdmin(), meta: 800, bio: '', sobre_ct: '' }, S.candidato || {});
     let foto = c.foto || null;
     $('#tela').innerHTML = `<form id="f-cand">
       <div class="cartao" style="text-align:center">
-        <div id="prev">${foto ? `<img class="cand-foto" src="${esc(foto)}" alt="">` : '<div class="cand-foto">Foto</div>'}</div>
-        <label class="btn btn-sec" style="margin-top:10px">Escolher foto<input type="file" accept="image/*" id="i-foto" hidden></label>
+        <div id="prev"></div>
+        <div class="linha-btns" style="margin-top:12px;justify-content:center">
+          <label class="btn btn-pri" style="flex:none">Escolher foto<input type="file" accept="image/*" id="i-foto" hidden></label>
+          <button type="button" class="btn btn-sec" id="b-ajustar" style="flex:none">Ajustar / centralizar</button>
+          <button type="button" class="btn btn-perigo" id="b-excluir-foto" style="flex:none">Excluir foto</button>
+        </div>
+        <p class="mudo pequeno" style="margin:8px 0 0">A foto só muda para a equipe depois de tocar em "Salvar".</p>
       </div>
       <div class="cartao">
         <label class="campo">Nome de urna<input name="nome" value="${esc(c.nome)}" required></label>
@@ -857,20 +1016,37 @@
       f.sobre_ct.value = f.sobre_ct.value.trim() ? f.sobre_ct.value.trim() + '\n\n' + t : t;
       aviso('Texto adicionado. Você pode editar à vontade.');
     }));
+    let original = foto; // imagem usada no ajuste
+    const mostrarFoto = () => {
+      $('#prev').innerHTML = foto ? `<img class="cand-foto" src="${esc(foto)}" alt="Foto do candidato">` : '<div class="cand-foto">Sem foto</div>';
+      $('#b-ajustar').hidden = !foto; $('#b-excluir-foto').hidden = !foto;
+    };
+    mostrarFoto();
     $('#i-foto').addEventListener('change', (ev) => {
-      const arq = ev.target.files[0]; if (!arq) return;
-      const img = new Image(), url = URL.createObjectURL(arq);
-      img.onload = () => {
-        const lado = 480, cv = document.createElement('canvas');
-        const s = Math.min(img.width, img.height);
-        cv.width = lado; cv.height = lado;
-        cv.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, lado, lado);
-        foto = cv.toDataURL('image/jpeg', 0.82);
-        $('#prev').innerHTML = `<img class="cand-foto" src="${foto}" alt="">`;
-        URL.revokeObjectURL(url);
+      const arq = ev.target.files[0]; ev.target.value = '';
+      if (!arq) return;
+      if (!/^image\//.test(arq.type)) return aviso('Escolha um arquivo de imagem (foto).');
+      const leitor = new FileReader();
+      leitor.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          // reduz fotos muito grandes do celular para não pesar
+          const max = 1600, k = Math.min(1, max / Math.max(img.width, img.height));
+          const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+          original = cv.toDataURL('image/jpeg', 0.9);
+          editorFoto(original, (nova) => { foto = nova; mostrarFoto(); });
+        };
+        img.onerror = () => aviso('Não consegui abrir essa imagem. Tente outra foto (JPG ou PNG).', 5000);
+        img.src = leitor.result;
       };
-      img.src = url;
+      leitor.readAsDataURL(arq);
     });
+    $('#b-ajustar').onclick = () => editorFoto(original || foto, (nova) => { foto = nova; mostrarFoto(); });
+    $('#b-excluir-foto').onclick = async () => {
+      if (!(await confirmar('Excluir a foto?', 'A página "Quem é o candidato" fica sem foto depois de salvar.', 'Excluir', true))) return;
+      foto = null; original = null; mostrarFoto(); aviso('Foto retirada. Toque em "Salvar" para confirmar.');
+    };
     f.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       if (!navigator.onLine) return aviso('Precisa de internet para salvar.');
@@ -978,10 +1154,10 @@
       rotaEstado.pontos = ordem; rotaEstado.inicio = inicio || null;
       b.disabled = false; mostrarRota(); desenharMapa();
     };
-    navigator.geolocation ? navigator.geolocation.getCurrentPosition(
-      (p) => montar({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      () => { aviso('Sem GPS: comecei pela primeira casa da lista.'); montar(null); },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }) : montar(null);
+    b.lastChild.textContent = ' Procurando onde você está…';
+    obterPosicao().then(
+      (p) => { b.lastChild.textContent = ' Organizar a partir de onde estou'; montar({ lat: p.coords.latitude, lng: p.coords.longitude }); },
+      (err) => { b.lastChild.textContent = ' Organizar a partir de onde estou'; aviso(mensagemGPS(err) + ' Comecei pela primeira casa da lista.', 7000); montar(null); });
   }
   function mostrarRota() {
     const p = rotaEstado.pontos, ini = rotaEstado.inicio, trechos = [];
@@ -1005,7 +1181,7 @@
         <label class="campo">Nome<input name="nome" value="${esc(l.nome)}"></label>
         <div class="grade2"><label class="campo">Zona<select name="zona"><option value="urbana" ${l.zona === 'urbana' ? 'selected' : ''}>Urbana</option><option value="rural" ${l.zona === 'rural' ? 'selected' : ''}>Rural</option></select></label>
         <label class="campo">Eleitores (TSE)<input name="tse" type="number" min="0" value="${l.eleitores_tse != null ? l.eleitores_tse : ''}"></label></div>
-        <div class="linha-btns"><button class="btn btn-tracejado" data-gps>${icone('pino')} ${l.lat ? 'Centro marcado ✓' : 'Marcar centro aqui'}</button><button class="btn btn-pri" data-salvar>Salvar</button><button class="btn btn-perigo" data-apagar>Apagar</button></div>
+        <div class="linha-btns"><button class="btn btn-tracejado" data-gps>${icone('pino')} ${l.lat ? 'Centro marcado ✓' : 'Marcar no mapa'}</button><button class="btn btn-pri" data-salvar>Salvar</button><button class="btn btn-perigo" data-apagar>Apagar</button></div>
       </div>`).join('')}</div>
       <div class="cartao"><h2>Nova localidade</h2>
         <label class="campo">Nome<input id="n-nome" placeholder="Ex.: Vila de ..."></label>
@@ -1023,11 +1199,11 @@
       };
       $('[data-gps]', cx).onclick = () => {
         if (precisaNet()) return;
-        navigator.geolocation.getCurrentPosition(async (p) => {
-          const { error } = await S.sb.from('localidades').update({ lat: p.coords.latitude, lng: p.coords.longitude }).eq('id', id);
-          aviso(error ? 'Erro: ' + error.message : 'Centro da localidade marcado.');
-          if (!error) { l.lat = p.coords.latitude; l.lng = p.coords.longitude; $('[data-gps]', cx).lastChild.textContent = ' Centro marcado ✓'; }
-        }, () => aviso('Não consegui o GPS.'), { enableHighAccuracy: true, timeout: 20000 });
+        escolherNoMapa(l.lat ? [l.lat, l.lng] : centroLocalidade(l), async (lat, lng) => {
+          const { error } = await S.sb.from('localidades').update({ lat, lng }).eq('id', id);
+          aviso(error ? 'Erro: ' + error.message : `Centro de ${l.nome} marcado.`);
+          if (!error) { l.lat = lat; l.lng = lng; await salvar('localidades'); $('[data-gps]', cx).lastChild.textContent = ' Centro marcado ✓'; }
+        });
       };
       $('[data-apagar]', cx).onclick = async () => {
         if (precisaNet()) return;
@@ -1044,55 +1220,86 @@
       const { data, error } = await S.sb.from('localidades').insert({ nome, zona: $('#n-zona').value, ordem: 500 }).select().single();
       if (error) return aviso('Erro: ' + error.message);
       if (!S.localidades.some((x) => x.id === data.id)) S.localidades.push(data);
+      ordenarLocalidades();
       await salvar('localidades'); desenhar('localidadesEditar');
     };
   }
 
   // ---------- tela: veículos ----------
-  const TIPOS = { passeio: 'Passeio', van: 'Van / micro-ônibus', onibus: 'Ônibus' };
+  const TIPOS = { passeio: 'Carro de passeio', van: 'Van', microonibus: 'Micro-ônibus', onibus: 'Ônibus' };
+  const TIPOS_CURTO = { passeio: 'Passeio', van: 'Van', microonibus: 'Micro', onibus: 'Ônibus' };
+  const ICONE_VEI = {
+    passeio: '<path d="M3 15l2-5.5A2 2 0 0 1 6.9 8h10.2a2 2 0 0 1 1.9 1.5L21 15v3H3z"/><path d="M3 15h18"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
+    van: '<path d="M2 17V8a2 2 0 0 1 2-2h11l5 5v6H2z"/><path d="M15 6v5h5M6 6v5h9"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/>',
+    microonibus: '<rect x="2" y="5" width="20" height="12" rx="2"/><path d="M2 11h20M7 5v6M12 5v6M17 5v6"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>',
+    onibus: '<rect x="3" y="3" width="18" height="15" rx="2"/><path d="M3 10h18M8 3v7M16 3v7"/><circle cx="7.5" cy="18.5" r="1.8"/><circle cx="16.5" cy="18.5" r="1.8"/><path d="M5 14h2M17 14h2"/>'
+  };
+  const iconeVei = (t) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONE_VEI[t] || ICONE_VEI.passeio}</svg>`;
   const rotuloVeiculo = (v) => `${TIPOS[v.tipo] || v.tipo}${v.modelo ? ' · ' + v.modelo : ''}${v.motorista ? ' · ' + v.motorista : ''}`;
+  let filtroVei = '';
   function telaVeiculos() {
+    if (!S.admin) return telaInicio();
     const cont = (t) => S.veiculos.filter((v) => v.tipo === t).length;
-    $('#tela').innerHTML = `<div class="grade3" style="margin-bottom:12px">
-        <div class="mini"><b>${cont('passeio')}</b><span>passeio</span></div><div class="mini"><b>${cont('van')}</b><span>vans</span></div><div class="mini"><b>${cont('onibus')}</b><span>ônibus</span></div></div>
-      ${S.veiculos.map((v) => `<div class="cartao">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>${esc(v.modelo || 'Sem modelo')}${v.placa ? ' · ' + esc(v.placa) : ''}</b><span class="selo offline">${esc((TIPOS[v.tipo] || '').toUpperCase())}</span></div>
-        <div class="mudo" style="margin-top:4px">Motorista: ${esc(v.motorista || '—')}${v.contato ? ' · ' + esc(v.contato) : ''}</div>
+    const lista = S.veiculos.filter((v) => !filtroVei || v.tipo === filtroVei)
+      .sort((a, b) => Object.keys(TIPOS).indexOf(a.tipo) - Object.keys(TIPOS).indexOf(b.tipo) || String(a.modelo || '').localeCompare(String(b.modelo || '')));
+    $('#tela').innerHTML = `
+      <div class="chips" role="group" aria-label="Filtrar por tipo">
+        <button class="chip ${filtroVei === '' ? 'sel' : ''}" data-f="">Todos <b>${S.veiculos.length}</b></button>
+        ${Object.keys(TIPOS).map((t) => `<button class="chip ${filtroVei === t ? 'sel' : ''}" data-f="${t}">${TIPOS_CURTO[t]} <b>${cont(t)}</b></button>`).join('')}
+      </div>
+      <button class="btn btn-pri btn-bloco" id="b-add-vei" style="margin-bottom:12px;min-height:54px">${icone('mais')} Adicionar veículo</button>
+      ${lista.map((v) => `<div class="vei">
+        <div class="vei-topo"><div class="vei-ico">${iconeVei(v.tipo)}</div>
+          <div style="flex:1;min-width:0"><div style="font-weight:800;font-size:16px">${esc(v.modelo || TIPOS[v.tipo])}</div>
+            <div class="mudo">${esc(TIPOS[v.tipo] || v.tipo)}${v.placa ? ' · Placa ' + esc(v.placa) : ''}</div></div>
+          <button class="vei-acao" data-ed="${v.id}" aria-label="Editar veículo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button>
+          <button class="vei-acao perigo" data-del="${v.id}" aria-label="Apagar veículo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>
+        <div style="font-size:14px"><span class="mudo">Motorista:</span> <b>${esc(v.motorista || '—')}</b>${v.contato ? ` · ${esc(fmtCel(v.contato))}` : ''}</div>
         ${v.observacao ? `<div class="mudo">${esc(v.observacao)}</div>` : ''}
-        <div class="linha-btns" style="margin-top:10px">${v.contato ? `<a class="btn btn-ok" href="${telLink(v.contato)}">${icone('fone')} Ligar</a>` : ''}<button class="btn btn-sec" data-ed="${v.id}">Editar</button><button class="btn btn-perigo" data-del="${v.id}">Apagar</button></div></div>`).join('') || '<div class="cartao vazio">Nenhum veículo cadastrado.</div>'}
-      <form class="cartao" id="f-vei"><h2 id="f-vei-t">Adicionar veículo</h2>
-        <div class="grade2">
-          <label class="campo">Motorista<input name="motorista"></label>
-          <label class="campo">Contato<input name="contato" type="tel"></label>
-          <label class="campo">Tipo<select name="tipo"><option value="passeio">Passeio</option><option value="van">Van / micro-ônibus</option><option value="onibus">Ônibus</option></select></label>
-          <label class="campo">Modelo<input name="modelo"></label>
-          <label class="campo">Placa<input name="placa" autocapitalize="characters"></label>
-          <label class="campo">Observação<input name="observacao"></label>
-        </div>
-        <button class="btn btn-pri btn-bloco" type="submit">Salvar veículo</button></form>`;
-    const f = $('#f-vei'); let editando = null;
-    $$('[data-ed]').forEach((b) => b.onclick = () => {
-      const v = S.veiculos.find((x) => String(x.id) === b.dataset.ed); editando = v.id;
-      ['motorista', 'contato', 'tipo', 'modelo', 'placa', 'observacao'].forEach((k) => { f[k].value = v[k] || (k === 'tipo' ? 'passeio' : ''); });
-      $('#f-vei-t').textContent = 'Editar veículo'; f.scrollIntoView({ behavior: 'smooth' });
-    });
+        ${v.contato ? `<div class="linha-btns"><a class="btn btn-ok" href="${telLink(v.contato)}">${icone('fone')} Ligar</a><a class="btn btn-sec" href="${zapLink(v.contato)}" target="_blank" rel="noopener">WhatsApp</a></div>` : '<div class="mudo pequeno">Sem contato do motorista.</div>'}
+        </div>`).join('') || `<div class="cartao vazio">${filtroVei ? 'Nenhum veículo deste tipo.' : 'Nenhum veículo cadastrado ainda.'}</div>`}`;
+    $$('[data-f]').forEach((b) => b.onclick = () => { filtroVei = b.dataset.f; desenhar('veiculos'); });
+    $('#b-add-vei').onclick = () => modalVeiculo(null);
+    $$('[data-ed]').forEach((b) => b.onclick = () => modalVeiculo(S.veiculos.find((x) => String(x.id) === b.dataset.ed)));
     $$('[data-del]').forEach((b) => b.onclick = async () => {
       if (!navigator.onLine) return aviso('Precisa de internet.');
-      if (!(await confirmar('Apagar veículo?', '', 'Apagar', true))) return;
-      const { error } = await S.sb.from('veiculos').delete().eq('id', Number(b.dataset.del));
+      const v = S.veiculos.find((x) => String(x.id) === b.dataset.del);
+      if (!(await confirmar('Apagar veículo?', rotuloVeiculo(v), 'Apagar', true))) return;
+      const { error } = await S.sb.from('veiculos').delete().eq('id', v.id);
       if (error) return aviso('Erro: ' + error.message);
-      S.veiculos = S.veiculos.filter((x) => String(x.id) !== b.dataset.del); await salvar('veiculos'); desenhar('veiculos');
+      S.veiculos = S.veiculos.filter((x) => x.id !== v.id); await salvar('veiculos'); desenhar('veiculos');
     });
-    f.addEventListener('submit', async (ev) => {
+  }
+
+  function modalVeiculo(v) {
+    let tipo = (v && v.tipo) || filtroVei || 'passeio';
+    const m = abrirModal(`<h2>${v ? 'Editar veículo' : 'Adicionar veículo'}</h2>
+      <div class="tipos4">${Object.keys(TIPOS).map((t) => `<button type="button" class="tipo" data-tipo="${t}">${iconeVei(t)}<span>${TIPOS_CURTO[t]}</span></button>`).join('')}</div>
+      <form id="f-vei">
+        <div class="grade2">
+          <label class="campo">Modelo<input name="modelo" placeholder="Ex.: Sprinter branca" value="${esc((v && v.modelo) || '')}"></label>
+          <label class="campo">Placa<input name="placa" autocapitalize="characters" value="${esc((v && v.placa) || '')}"></label>
+          <label class="campo">Motorista<input name="motorista" value="${esc((v && v.motorista) || '')}"></label>
+          <label class="campo">Contato do motorista<input name="contato" type="tel" inputmode="tel" value="${esc(v && v.contato ? fmtCel(v.contato) : '')}"></label>
+        </div>
+        <label class="campo">Observação<input name="observacao" placeholder="Ex.: disponível nos fins de semana" value="${esc((v && v.observacao) || '')}"></label>
+        <div class="linha-btns"><button type="button" class="btn btn-sec" data-fechar>Cancelar</button><button class="btn btn-pri" type="submit">Salvar veículo</button></div>
+      </form>`);
+    const marcar = () => $$('[data-tipo]', m).forEach((b) => b.classList.toggle('sel', b.dataset.tipo === tipo));
+    $$('[data-tipo]', m).forEach((b) => b.onclick = () => { tipo = b.dataset.tipo; marcar(); });
+    marcar();
+    $('#f-vei', m).addEventListener('submit', async (ev) => {
       ev.preventDefault();
       if (!navigator.onLine) return aviso('Precisa de internet.');
-      const d = {}; ['motorista', 'contato', 'tipo', 'modelo', 'placa', 'observacao'].forEach((k) => { d[k] = f[k].value.trim() || null; });
-      d.tipo = d.tipo || 'passeio';
-      const q = editando ? S.sb.from('veiculos').update(d).eq('id', editando) : S.sb.from('veiculos').insert(d);
+      const f = ev.target, d = { tipo };
+      ['modelo', 'placa', 'motorista', 'contato', 'observacao'].forEach((k) => { d[k] = f[k].value.trim() || null; });
+      if (d.contato) d.contato = normCel(d.contato);
+      if (d.placa) d.placa = d.placa.toUpperCase();
+      const q = v ? S.sb.from('veiculos').update(d).eq('id', v.id) : S.sb.from('veiculos').insert(d);
       const { data, error } = await q.select().single();
-      if (error) return aviso('Erro: ' + error.message);
+      if (error) return aviso(/check constraint/i.test(error.message) ? 'O servidor ainda não aceita esse tipo. Fale com o suporte.' : 'Erro: ' + error.message, 6000);
       const i = S.veiculos.findIndex((x) => x.id === data.id); if (i >= 0) S.veiculos[i] = data; else S.veiculos.push(data);
-      await salvar('veiculos'); aviso('Veículo salvo.'); desenhar('veiculos');
+      await salvar('veiculos'); fecharModal(); aviso('Veículo salvo.'); desenhar('veiculos');
     });
   }
 
@@ -1119,7 +1326,8 @@
         ${p.id !== S.perfil.id ? `<div class="linha-btns" style="margin-top:10px">
           <button class="btn btn-sec" data-ver="${p.id}">Ver cadastros</button>
           <button class="btn btn-sec" data-senha="${p.id}">Nova senha</button>
-          <button class="btn ${p.ativo ? 'btn-perigo' : 'btn-ok'}" data-bloq="${p.id}">${p.ativo ? 'Bloquear' : 'Desbloquear'}</button></div>` : ''}
+          <button class="btn ${p.ativo ? 'btn-perigo' : 'btn-ok'}" data-bloq="${p.id}">${p.ativo ? 'Bloquear' : 'Desbloquear'}</button></div>`
+          : `<div class="linha-btns" style="margin-top:10px"><button class="btn btn-sec" data-senha="${p.id}">Trocar minha senha</button></div>`}
       </div>`;
     }).join('');
     $('#tela').innerHTML = `
@@ -1142,15 +1350,16 @@
     });
     $$('[data-senha]').forEach((b) => b.onclick = () => {
       const p = S.perfis.find((x) => x.id === b.dataset.senha);
-      const m = abrirModal(`<h2>Nova senha para ${esc(p.nome)}</h2>
-        <label class="campo">Senha (6 letras ou números)<input id="ns" maxlength="6" autocapitalize="none"></label>
+      const eu = p.id === S.perfil.id;
+      const m = abrirModal(`<h2>${eu ? 'Trocar a minha senha' : 'Nova senha para ' + esc(p.nome)}</h2>
+        <label class="campo">Senha (4 letras ou números)<input id="ns" maxlength="4" autocapitalize="none"></label>
         <div class="linha-btns"><button class="btn btn-sec" data-fechar>Cancelar</button><button class="btn btn-pri" id="ok">Trocar senha</button></div>`);
       $('#ok', m).onclick = async () => {
         const s = $('#ns', m).value;
-        if (!senhaValida(s)) return aviso('A senha precisa ter exatamente 6 letras ou números.');
+        if (!senhaValida(s)) return aviso('A senha precisa ter exatamente 4 letras ou números.');
         const { error } = await S.sb.rpc('redefinir_senha', { p_usuario_id: p.id, p_senha: s });
         if (error) return aviso('Erro: ' + error.message);
-        fecharModal(); aviso(`Senha trocada. Passe para ${p.nome}: ${s}`, 8000);
+        fecharModal(); aviso(eu ? 'Senha trocada. Use a nova senha de 4 caracteres no próximo login.' : `Senha trocada. Passe para ${p.nome}: ${s}`, 8000);
       };
     });
     $$('[data-rep]').forEach((b) => b.onclick = async () => {
@@ -1166,21 +1375,21 @@
     const m = abrirModal(`<h2>Criar acesso para a equipe</h2>
       <label class="campo">Nome da pessoa<input id="na-nome"></label>
       <label class="campo">Usuário (sem espaço, ex.: maria.souza)<input id="na-user" autocapitalize="none"></label>
-      <label class="campo">Senha (6 letras ou números)<input id="na-senha" maxlength="6" autocapitalize="none"></label>
+      <label class="campo">Senha (4 letras ou números)<input id="na-senha" maxlength="4" autocapitalize="none"></label>
       <div class="linha-btns"><button class="btn btn-sec" data-fechar>Cancelar</button><button class="btn btn-pri" id="na-ok">Criar acesso</button></div>`);
     $('#na-ok', m).onclick = async () => {
       const nome = $('#na-nome', m).value.trim();
       const usuario = normTxt($('#na-user', m).value).replace(/[^a-z0-9._-]/g, '');
       const senha = $('#na-senha', m).value;
       if (nome.length < 2 || usuario.length < 3) return aviso('Preencha nome e usuário (mínimo 3 letras).');
-      if (!senhaValida(senha)) return aviso('A senha precisa ter exatamente 6 letras ou números.');
+      if (!senhaValida(senha)) return aviso('A senha precisa ter exatamente 4 letras ou números.');
       if (S.perfis.some((p) => p.usuario === usuario)) return aviso('Esse usuário já existe.');
       if (!navigator.onLine) return aviso('Precisa de internet.');
       const b = $('#na-ok', m); b.disabled = true; b.textContent = 'Criando…';
       try {
         // cliente separado: cria a conta sem tirar o administrador do app
         const tmp = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'cv-tmp' } });
-        const { data, error } = await tmp.auth.signUp({ email: emailDe(usuario), password: senha });
+        const { data, error } = await tmp.auth.signUp({ email: emailDe(usuario), password: senhaReal(senha) });
         if (error) throw error;
         if (!data.user || (data.user.identities && data.user.identities.length === 0)) throw new Error('Esse usuário já existe.');
         const r = await S.sb.from('perfis').insert({ id: data.user.id, nome, usuario, papel: 'equipe' }).select().single();

@@ -1,12 +1,12 @@
 // Service worker: guarda o app no aparelho para abrir sem internet.
-const VERSAO = 'cv-1.0.0';
+const VERSAO = 'cv-1.1.0';
 const ARQUIVOS = [
   './', 'index.html', 'manifest.json', 'css/app.css',
   'js/config.js', 'js/db.js', 'js/app.js', 'js/eca.js',
   'vendor/supabase.js', 'vendor/leaflet.js', 'vendor/leaflet.css',
   'vendor/images/marker-icon.png', 'vendor/images/marker-icon-2x.png', 'vendor/images/marker-shadow.png',
   'vendor/images/layers.png', 'vendor/images/layers-2x.png',
-  'icons/icone-192.png', 'icons/icone-512.png'
+  'icons/icone-192.png', 'icons/icone-512.png', 'fonts/bebas-neue.woff2'
 ];
 const MAPAS = 'cv-mapas';
 const LIMITE_MAPAS = 3000;

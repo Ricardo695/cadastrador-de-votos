@@ -36,7 +36,7 @@ O app funciona no celular e no computador, com ou sem internet. Ele tem duas par
 
 ## Parte 3 — Primeiro acesso (faça logo)
 
-1. Abra o link e toque em **Primeiro acesso do administrador**. Crie o seu usuário com uma senha de 6 letras ou números. Isso só funciona uma vez: quem fizer primeiro vira o administrador, por isso faça logo.
+1. Abra o link e toque em **Primeiro acesso do administrador**. Crie o seu usuário com uma senha de 4 letras ou números. Isso só funciona uma vez: quem fizer primeiro vira o administrador, por isso faça logo.
 2. Em **Equipe** > **Criar acesso para a equipe**, crie o usuário e a senha de cada pessoa e mande para ela junto com o link.
 3. Para instalar:
    - no celular, abra o link no Chrome e toque em **⋮** > **Adicionar à tela inicial**;
@@ -53,6 +53,9 @@ O app funciona no celular e no computador, com ou sem internet. Ele tem duas par
 - **O que só você tem:** painel com a meta, mapa e rotas, veículos, equipe e aparelhos, ECA, edição da página do candidato e exportação para planilha.
 - **A equipe** cadastra, vê os próprios cadastros e a página "Quem é o candidato", e marca quem já votou. Se tentar alterar ou apagar, aparece o seu número e a tentativa fica registrada para você.
 - **Bloquear alguém:** em **Equipe**, toque em **Bloquear**. A pessoa sai do app na hora.
+- **Senhas:** 4 letras ou números. Em **Equipe** você troca a senha de qualquer pessoa e a sua ("Trocar minha senha").
+- **Localização da casa:** no celular, "Marcar pelo GPS" na porta da casa (funciona sem internet). No computador, ou se o GPS falhar, "Marcar no mapa" e toque no ponto da casa.
+- **Veículos (só você vê):** carro de passeio, van, micro-ônibus e ônibus, com filtro por tipo.
 - **ECA:** texto consolidado do Planalto, copiado em 04/11/2026, que funciona sem internet. Quando a lei mudar, peça uma atualização.
 - **Mapa sem internet:** mostra só as áreas que já foram abertas antes naquele aparelho. Abra o mapa das localidades com internet antes de ir para o interior.
 
