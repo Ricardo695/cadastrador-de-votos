@@ -15,7 +15,7 @@ O app funciona no celular e no computador, com ou sem internet. Ele tem duas par
    - Nome: `cadastrador-votos`
    - Região: **South America (São Paulo)**
    - Crie uma senha do banco e guarde.
-2. Quando o projeto ficar pronto, abra **SQL Editor** > **New query**. Cole todo o conteúdo do arquivo `supabase/setup.sql` e clique em **Run**. A mensagem deve ser "Success".
+2. Quando o projeto ficar pronto, abra **SQL Editor** > **New query**. Cole todo o conteúdo do arquivo `supabase/setup.sql` e clique em **Run**. A mensagem deve ser "Success". Depois rode, um de cada vez e nesta ordem, os arquivos `atualizacao-1.1.sql`, `atualizacao-1.2.sql`, `atualizacao-1.4.sql`, `atualizacao-1.5.sql` e `atualizacao-1.5-bairros.sql`.
 3. Vá em **Authentication** > **Sign In / Providers** > **Email**. **Desligue** a opção **Confirm email** e salve. Ninguém recebe e-mail: o login é só por usuário e senha.
 4. Vá em **Project Settings** > **API** e copie:
    - o **Project URL**, que começa com `https://` e termina em `.supabase.co`;
@@ -51,14 +51,18 @@ O app funciona no celular e no computador, com ou sem internet. Ele tem duas par
   - Se dois aparelhos cadastrarem a mesma pessoa sem internet, isso aparece para você em **Equipe** > **Repetidos**.
   - Nome igual com celular diferente: o app pergunta se é outra pessoa.
 - **O que só você tem:** painel com a meta, mapa e rotas, veículos, equipe e aparelhos, ECA, edição da página do candidato e exportação para planilha.
-- **A equipe** cadastra, vê os próprios cadastros e a página "Quem é o candidato", e marca quem já votou. Se tentar alterar ou apagar, aparece o seu número e a tentativa fica registrada para você.
+- **A equipe** cadastra e vê **só os cadastros que ela mesma fez**, além da página "Quem é o candidato". Ela pode **corrigir os próprios cadastros por 24 horas** depois de finalizar; depois disso, só você. Apagar e marcar "já votou" são só seus. Toda correção e toda tentativa bloqueada ficam registradas em **Equipe**.
+- **Rascunho (incompleto):** no cadastro, "Salvar como rascunho" guarda só com nome, celular e a autorização. O rascunho fica aberto para quem fez até ser finalizado e não entra na contagem. No seu painel aparece "X cadastros incompletos".
+- **Meta para todos:** no topo do Início (equipe) e do Painel (você): meta, quanto a pessoa conquistou e quanto **falta conquistar** somando a equipe toda. Ninguém da equipe vê os cadastros dos outros, só o número.
+- **Em campo agora:** no topo aparece o nome de quem está com o app aberto e com internet (dados do celular ou Wi-Fi). Some uns 2 minutos depois que a pessoa fecha o app.
 - **Bloquear alguém:** em **Equipe**, toque em **Bloquear**. A pessoa sai do app na hora.
 - **Senhas:** 4 letras ou números. Em **Equipe** você troca a senha de qualquer pessoa e a sua ("Trocar minha senha").
 - **Localização da casa:** no celular, "Marcar pelo GPS" na porta da casa (funciona sem internet). No computador, ou se o GPS falhar, "Marcar no mapa" e toque no ponto da casa.
 - **Bairros:** a Sede e a Vila de São João do Abade têm bairros próprios (Lei Municipal nº 2.206/2022). No cadastro, escreva a rua e o número em **Endereço** e, em **Bairro / interior**, digite as primeiras letras e toque no nome certo (bairro da cidade, bairro do Abade ou interior). Em **Editar localidades → Bairros** você acrescenta, renomeia ou apaga bairros.
 - **Painel:** gráfico de rosca "De onde vêm os votos" (Tudo, Cidade, Abade, Interiores), que se atualiza a cada cadastro, e o botão **Cadastrar eleitor**.
 - **Vai votar?** Só NÃO ou SIM. Depois: quantos votam na casa (contando a pessoa) e, desses, quantos **vão votar** no candidato. A contagem usa só o "vão votar".
-- **Limites dos bairros:** em Editar localidades → Bairros → botão de mapa ao lado de cada bairro, toque em volta do bairro no satélite e salve. O contorno aparece colorido nos mapas, e ao marcar a casa no mapa o app já diz o bairro.
+- **Limites dos bairros:** os 16 bairros já vêm com um primeiro desenho, feito a partir da posição de cada bairro no OpenStreetMap. **É um rascunho:** confira e corrija em Editar localidades → Bairros → botão de mapa ao lado do bairro (toque em volta do bairro no satélite e salve). O contorno aparece colorido nos mapas, e ao marcar a casa no mapa o app já diz o bairro.
+- **Lista de eleitores:** o filtro de localidades mostra tudo numa lista só: bairros da cidade "(cidade)", bairros do Abade "(Abade)" e os interiores. O filtro "Toda a equipe" mostra os cadastros de cada pessoa.
 - **Mapa / Satélite:** no canto do mapa dá para trocar para a imagem de satélite, boa para achar a casa no interior.
 - **Veículos (só você vê):** carro de passeio, van, micro-ônibus e ônibus, com filtro por tipo.
 - **ECA:** texto consolidado do Planalto, copiado em 04/11/2026, que funciona sem internet. Quando a lei mudar, peça uma atualização.
