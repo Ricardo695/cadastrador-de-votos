@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '1.7.1';
+  const VERSAO = '1.7.2';
   const C = window.CONFIG || {};
   const CENTRO_CURUCA = [-0.7339, -47.855];
 
@@ -498,9 +498,9 @@
       <div class="cartao" style="display:flex;gap:10px;align-items:center;background:var(--verde-claro);color:#1E5B37;font-size:13px">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${ICONES.ok}</svg>
         Depois do primeiro login, funciona sem internet. Os cadastros sobem sozinhos quando o sinal voltar.</div>
-      <p style="text-align:center"><button class="btn btn-sec" id="b-primeiro" style="font-size:13px;min-height:40px">Primeiro acesso do administrador</button></p>
       <div class="rodape">Desenvolvido por RCMsistemas · versão ${VERSAO}</div></div>`;
-    $('#b-primeiro').onclick = telaPrimeiroAcesso;
+    // o primeiro acesso já foi feito; só volta a aparecer abrindo o link com #primeiro-acesso (nova instalação)
+    if (location.hash === '#primeiro-acesso') return telaPrimeiroAcesso();
     $('#f-login').addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = e.target, usuario = f.usuario.value.trim(), senha = f.senha.value;
