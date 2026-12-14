@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '1.5.1';
+  const VERSAO = '1.6.0';
   const C = window.CONFIG || {};
   const CENTRO_CURUCA = [-0.7339, -47.855];
 
@@ -192,6 +192,8 @@
             aviso('Uma correção não foi aceita: o prazo de 24 horas já tinha passado. Fale com o administrador.', 8000);
             continue;
           }
+        } else if (item.op === 'msg') {
+          ({ error } = await S.sb.rpc('marcar_mensagem', { p_id: item.id, p_tipo: item.tipo }));
         } else if (item.op === 'votou') {
           ({ error } = await S.sb.rpc('marcar_votou', { p_id: item.id, p_valor: item.valor }));
         } else if (item.op === 'ocorrencia') {
@@ -223,6 +225,7 @@
       S.fila.some((f) => f.op === 'inserir' && f.id === e.id));
     // correções ainda na fila: mantém o que a pessoa já mudou no aparelho
     S.fila.filter((f) => f.op === 'alterar' && !f.descartar).forEach((f) => { const x = ele.find((e) => e.id === f.id); if (x) Object.assign(x, f.dados); });
+    S.fila.filter((f) => f.op === 'msg').forEach((f) => { const x = ele.find((e) => e.id === f.id); if (x) x.msg_enviadas = Object.assign({}, x.msg_enviadas, { [f.tipo]: f.em }); });
     S.eleitores = ele.concat(pendentes);
     S.perfis = per; S.localidades = loc; S.bairros = bai; ordenarLocalidades();
     if (cand.data) S.candidato = cand.data;
@@ -426,7 +429,7 @@
     nav.hidden = false;
     $$('button', nav).forEach((b) => b.addEventListener('click', () => { S.hist = []; ir(b.dataset.rota, null, true); }));
   }
-  const RAIZES = ['painel', 'inicio', 'lista', 'localidades', 'equipe', 'candidato'];
+  const RAIZES = ['painel', 'inicio', 'lista', 'localidades', 'equipe', 'candidato', 'lembretes'];
   function ir(rota, params, raiz) {
     if (!raiz && S.rota) S.hist.push([S.rota, S.params]);
     if (raiz) S.hist = [];
@@ -440,6 +443,7 @@
     else ir(S.admin ? 'painel' : 'inicio', null, true);
   }
   const TITULOS = {
+    lembretes: 'Mensagens no WhatsApp',
     painel: 'Painel da campanha', inicio: 'Cadastrador de Votos', cadastro: 'Novo cadastro', lista: 'Eleitores',
     eleitor: 'Cadastro', candidato: 'Quem é o candidato', candidatoEditar: 'Editar candidato', localidades: 'Localidades e rotas',
     localidadesEditar: 'Editar localidades', veiculos: 'Veículos', equipe: 'Equipe e aparelhos', eca: 'Consultar o ECA'
@@ -453,7 +457,7 @@
     $$('#menu button').forEach((b) => b.classList.toggle('ativo', b.dataset.rota === rota));
     const telas = { painel: telaPainel, inicio: telaInicio, cadastro: telaCadastro, lista: telaLista, eleitor: telaEleitor,
       candidato: telaCandidato, candidatoEditar: telaCandidatoEditar, localidades: telaLocalidades, localidadesEditar: telaLocalidadesEditar,
-      veiculos: telaVeiculos, equipe: telaEquipe, eca: telaECA };
+      veiculos: telaVeiculos, equipe: telaEquipe, eca: telaECA, lembretes: telaLembretes };
     (telas[rota] || telaInicio)(params || {});
     status();
   }
@@ -466,7 +470,7 @@
       <h1>ELEIÇÃO DO CONSELHO TUTELAR 2027</h1>
       <div class="cid">Curuçá · Pará</div>
       <div class="data">Domingo, 3 de outubro de 2027</div>
-      <div class="cand"><span class="num-urna">Nº ${esc(c.numero || '00')}</span><b>${esc(c.nome || 'Ricardo Monteiro')}</b></div>
+      <div class="cand">${c.numero ? `<span class="num-urna">Nº ${esc(c.numero)}</span>` : ''}<b>${esc(c.nome || 'Ricardo Monteiro')}</b></div>
     </div>`;
   }
 
@@ -667,6 +671,101 @@
   }
   function ligarItens(raiz) { $$('[data-eleitor]', raiz).forEach((b) => b.addEventListener('click', () => ir('eleitor', { id: b.dataset.eleitor }))); }
 
+  // ---------- WhatsApp: boas-vindas e lembretes (um por um, pelo celular de quem cadastrou) ----------
+  const MSG_PADRAO = {
+    boas: 'Olá, {nome}! Obrigado pela conversa e por participar da escolha do Conselho Tutelar de Curuçá, junto com {candidato}. Anote na agenda: a votação será no {data}, das 8h às 17h. Um abraço!',
+    lembrete: 'Oi, {nome}! Passando para lembrar: {data} tem eleição do Conselho Tutelar, das 8h às 17h. Leve seu documento com foto. Conto com você, {candidato}.',
+    dia: 'Bom dia, {nome}! Hoje é o dia da eleição do Conselho Tutelar, até as 17h. Não esqueça!'
+  };
+  const TIPOS_ZAP = [['boas', 'Boas-vindas', 0], ['l1', 'Lembrete', -2], ['l2', 'Lembrete', -1], ['dia', 'Dia da eleição', 0]];
+  const DIAS_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  function dataEleicao() {
+    const s = (S.candidato && S.candidato.data_eleicao) || '2027-10-03';
+    const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d);
+  }
+  const ddmm = (dt) => `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`;
+  const diaDoTipo = (tipo) => { const d = dataEleicao(); const t = TIPOS_ZAP.find((x) => x[0] === tipo); d.setDate(d.getDate() + (t ? t[2] : 0)); return d; };
+  const mesmoDia = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  function tipoDeHoje() {
+    const hoje = new Date();
+    return ['l1', 'l2', 'dia'].find((t) => mesmoDia(diaDoTipo(t), hoje)) || null;
+  }
+  const celValido = (c) => !!c && c.length >= 10 && c.length <= 11;
+  const podeZap = (e) => !!e && !e.incompleto && e.aceita_whatsapp && celValido(e.celular);
+  function textoZap(tipo, e) {
+    const c = S.candidato || {};
+    const modelo = (tipo === 'boas' ? c.msg_boasvindas : tipo === 'dia' ? c.msg_dia : c.msg_lembrete) || MSG_PADRAO[tipo === 'boas' ? 'boas' : tipo === 'dia' ? 'dia' : 'lembrete'];
+    const d = dataEleicao();
+    const candidato = (c.nome || 'Ricardo Monteiro') + (c.numero ? `, nº ${c.numero}` : '');
+    const nome = e.nome && e.nome !== SEM_NOME ? primeiroNome(e.nome) : '';
+    return modelo.replace(/\{nome\}/g, nome).replace(/\{candidato\}/g, candidato)
+      .replace(/\{data\}/g, `${DIAS_SEMANA[d.getDay()]}, ${ddmm(d)}/${d.getFullYear()}`)
+      .replace(/\{numero\}/g, c.numero || '').replace(/ ,/g, ',').replace(/Olá, !/g, 'Olá!').replace(/Oi, !/g, 'Oi!').replace(/Bom dia, !/g, 'Bom dia!');
+  }
+  // libera o tipo para a equipe só no dia certo; o administrador pode enviar (e testar) a qualquer momento
+  const tipoLiberado = (tipo) => tipo === 'boas' || S.admin || mesmoDia(diaDoTipo(tipo), new Date());
+  async function enviarZap(e, tipo) {
+    if (!podeZap(e)) return aviso('Este cadastro não autorizou mensagens ou está sem celular certo.');
+    const link = `https://wa.me/55${e.celular}?text=${encodeURIComponent(textoZap(tipo, e))}`;
+    window.open(link, '_blank', 'noopener');
+    const em = new Date().toISOString();
+    e.msg_enviadas = Object.assign({}, e.msg_enviadas, { [tipo]: em });
+    S.fila.push({ op: 'msg', id: e.id, tipo, em, usuario: S.perfil.id });
+    await salvar('eleitores'); await salvar('fila');
+    sincronizar(true);
+  }
+  function oferecerBoasVindas(e) {
+    const m = abrirModal(`<h2>Cadastro salvo!</h2>
+      <p class="mudo" style="font-size:15px">Envie agora a mensagem de boas-vindas para <b>${esc(e.nome)}</b> pelo seu WhatsApp. Ele abre com o texto pronto; é só tocar em enviar.</p>
+      <div class="zap-previa">${esc(textoZap('boas', e))}</div>
+      <button class="btn btn-zap btn-bloco" id="b-zap-ok">${icone('fone')} Enviar boas-vindas no WhatsApp</button>
+      <button class="btn btn-sec btn-bloco" data-fechar style="margin-top:8px">Agora não</button>`);
+    $('#b-zap-ok', m).onclick = () => { enviarZap(e, 'boas'); fecharModal(); };
+  }
+  const meusZap = () => S.eleitores.filter((e) => e.cadastrado_por === S.perfil.id && podeZap(e));
+  const pendentesZap = () => meusZap().filter((e) => !(e.msg_enviadas || {}).boas || (tipoDeHoje() && !(e.msg_enviadas || {})[tipoDeHoje()]));
+  function bannerZapHTML() {
+    const t = tipoDeHoje(); if (!t) return '';
+    const falta = meusZap().filter((e) => !(e.msg_enviadas || {})[t]).length;
+    return `<button class="aviso-incompletos" style="margin-top:10px;background:#E3F4EA;border-color:#9FD6B4;color:#1E5B37" onclick="this.nextElementSibling && this.nextElementSibling.click()">Hoje é dia de ${t === 'dia' ? 'lembrete do dia da eleição' : 'lembrete'}: ${falta} ${falta === 1 ? 'pessoa' : 'pessoas'} para lembrar.</button>`;
+  }
+  let abaZap = null, zapTodos = false;
+  function telaLembretes() {
+    if (!abaZap) abaZap = tipoDeHoje() || 'boas';
+    const base = S.admin && zapTodos ? S.eleitores.filter(podeZap) : meusZap();
+    const semAut = (S.admin && zapTodos ? S.eleitores : S.eleitores.filter((e) => e.cadastrado_por === S.perfil.id)).filter((e) => !e.incompleto && !podeZap(e)).length;
+    const abas = TIPOS_ZAP.map(([t, rot]) => {
+      const lib = tipoLiberado(t);
+      const sub = t === 'boas' ? 'ao cadastrar' : ddmm(diaDoTipo(t));
+      return `<button data-aba="${t}" class="${t === abaZap ? 'sel' : ''}${lib ? '' : ' bloq'}">${rot}<small>${sub}</small></button>`;
+    }).join('');
+    const lista = base.slice().sort((a, b) => (!!(a.msg_enviadas || {})[abaZap]) - (!!(b.msg_enviadas || {})[abaZap]) || a.nome.localeCompare(b.nome, 'pt-BR'));
+    const lib = tipoLiberado(abaZap);
+    const enviados = lista.filter((e) => (e.msg_enviadas || {})[abaZap]).length;
+    const exemplo = lista[0] || { nome: 'Maria' };
+    $('#tela').innerHTML = `
+      <div class="abas abas-zap">${abas}</div>
+      ${S.admin ? `<label class="check" style="margin:4px 0 10px"><input type="checkbox" id="c-todos" ${zapTodos ? 'checked' : ''}>Mostrar os cadastros de toda a equipe (enviando pelo seu WhatsApp)</label>` : ''}
+      ${!lib ? `<div class="gps-alerta">Esta mensagem é liberada no dia ${ddmm(diaDoTipo(abaZap))}.</div>` : ''}
+      ${S.admin && abaZap !== 'boas' && !mesmoDia(diaDoTipo(abaZap), new Date()) ? `<div class="gps-alerta" style="background:#EAF0FA;border-color:#B5D4F4;color:#0C447C">Você é o administrador: pode enviar agora para testar. A equipe só consegue no dia ${ddmm(diaDoTipo(abaZap))}.</div>` : ''}
+      ${abaZap === 'dia' ? '<p class="mudo pequeno">Confira no edital da eleição se é permitido mandar mensagem no dia da votação.</p>' : ''}
+      <div class="rotulo">Como a mensagem chega</div>
+      <div class="zap-previa">${esc(textoZap(abaZap, exemplo))}</div>
+      <div class="mudo pequeno" style="margin:8px 2px">${enviados} de ${lista.length} já receberam${semAut ? ` · ${semAut} cadastro(s) completo(s) sem autorização ou sem celular certo` : ''}</div>
+      <div class="lista">${lista.map((e) => {
+        const quando = (e.msg_enviadas || {})[abaZap];
+        return `<div class="item" style="cursor:default"><div class="corpo"><div class="t">${esc(e.nome)}</div><div class="s">${esc(fmtCel(e.celular))}${quando ? ' · enviada ' + esc(dataHora(quando)) : ''}</div></div>
+          <button class="btn ${quando ? 'btn-sec' : 'btn-zap'}" style="min-height:40px;font-size:13px;flex:none" data-zap="${esc(e.id)}" ${lib ? '' : 'disabled'}>${quando ? 'Enviar de novo' : 'Enviar'}</button></div>`;
+      }).join('') || '<div class="vazio">Ninguém para enviar ainda. Só aparecem cadastros completos que autorizaram receber mensagens no WhatsApp.</div>'}</div>
+      ${S.admin ? '<p class="mudo pequeno" style="margin-top:12px">Os textos, o número e a data da eleição você muda em "Editar candidato".</p>' : ''}`;
+    $$('[data-aba]').forEach((b) => b.onclick = () => { abaZap = b.dataset.aba; desenhar('lembretes'); });
+    if ($('#c-todos')) $('#c-todos').onchange = (ev) => { zapTodos = ev.target.checked; desenhar('lembretes'); };
+    $$('[data-zap]').forEach((b) => b.onclick = async () => {
+      const e = S.eleitores.find((x) => x.id === b.dataset.zap);
+      await enviarZap(e, abaZap); desenhar('lembretes');
+    });
+  }
+
   // ---------- tela: início (equipe) ----------
   function telaInicio() {
     const meus = S.eleitores.filter((e) => e.cadastrado_por === S.perfil.id);
@@ -681,6 +780,8 @@
           <div class="mini" style="background:var(--fundo)"><b>${c.vao}</b><span>vão votar</span></div>
         </div></div>
       <button class="btn btn-pri btn-bloco" id="b-novo" style="min-height:58px;font-size:18px">${icone('mais')} Novo cadastro</button>
+      ${bannerZapHTML()}
+      <button class="btn btn-sec btn-bloco" id="b-zap" style="margin-top:10px">${icone('fone')} Mensagens no WhatsApp${pendentesZap().length ? ` (${pendentesZap().length} para enviar)` : ''}</button>
       <button class="btn btn-sec btn-bloco" id="b-cand" style="margin-top:10px">${icone('pessoa')} Quem é o candidato?</button>
       ${rascunhos.length ? `<div class="rotulo">Rascunhos para terminar (${rascunhos.length})</div><div class="lista">${rascunhos.map(linhaEleitor).join('')}</div>` : ''}
       <div class="rotulo">Meus últimos cadastros</div>
@@ -688,6 +789,7 @@
       <button class="btn btn-sec btn-bloco" id="b-sair">${icone('sair')} Sair</button>`;
     $('#b-novo').onclick = () => ir('cadastro');
     $('#b-cand').onclick = () => ir('candidato');
+    $('#b-zap').onclick = () => ir('lembretes');
     $('#b-sair').onclick = sair;
     ligarItens($('#tela'));
   }
@@ -719,6 +821,7 @@
         <button class="atalho" data-ir="equipe">${icone('equipe')}Equipe e aparelhos</button>
         <button class="atalho" data-ir="eca">${icone('livro')}Consultar o ECA</button>
         <button class="atalho" data-ir="candidato">${icone('pessoa')}Quem é o candidato</button>
+        <button class="atalho" data-ir="lembretes">${icone('fone')}Mensagens no WhatsApp</button>
         <button class="atalho" id="b-exp">${icone('baixar')}Exportar planilha</button>
         <button class="atalho" data-ir="localidadesEditar">${icone('local')}Editar localidades</button>
         <button class="atalho" id="b-sair">${icone('sair')}Sair</button>
@@ -1002,6 +1105,7 @@
           <div class="ctrl"><button type="button" id="v-menos" aria-label="Diminuir quantos vão votar">−</button><span class="num" id="n-vao">${ed ? vaoVotarDe(f) : 0}</span><button type="button" id="v-mais" aria-label="Aumentar quantos vão votar">+</button></div></div>
         <p class="mudo pequeno" id="resumo-casa" style="margin:-4px 0 0"></p>
         <label class="check"><input type="checkbox" name="consentimento" ${f.consentimento ? 'checked' : ''}>A pessoa autorizou guardar estes dados só para a campanha, e sabe que pode pedir para apagar.</label>
+        <label class="check"><input type="checkbox" name="aceita_whatsapp" ${f.aceita_whatsapp ? 'checked' : ''}>Aceita receber no WhatsApp a mensagem de boas-vindas e o lembrete do dia da eleição.</label>
         ${ed && prazoRestante(ed) ? `<p class="mudo pequeno" style="margin:0 0 8px">${esc(prazoRestante(ed))}</p>` : ''}
         <button class="btn btn-pri btn-bloco" type="submit" style="min-height:54px">${!ed ? 'Salvar cadastro' : ed.incompleto ? 'Finalizar cadastro' : 'Salvar alterações'}</button>
         ${!ed || ed.incompleto ? `<button class="btn btn-sec btn-bloco" type="button" id="b-rasc" style="margin-top:10px">${ed ? 'Salvar rascunho e terminar depois' : 'Salvar como rascunho (incompleto)'}</button>
@@ -1171,7 +1275,8 @@
         endereco: form.endereco.value.trim().replace(/\s+/g, ' ') || null, numero: null,
         bairro_id, bairro: bairro_id ? (S.bairros.find((b) => b.id === bairro_id) || {}).nome || null : null, referencia: form.referencia.value.trim() || null,
         lat: f.lat || null, lng: f.lng || null, votos_casa: f.votos_casa, vao_votar: temIntencao ? f.vao_votar : 0, votantes_casa: f.votos_casa - 1,
-        intencao: temIntencao ? f.intencao : null, consentimento: true, incompleto
+        intencao: temIntencao ? f.intencao : null, consentimento: true, incompleto,
+        aceita_whatsapp: form.aceita_whatsapp.checked
       };
       if (ed) return salvarEdicao(ed, dados);
       const agora = new Date().toISOString();
@@ -1185,6 +1290,7 @@
         : navigator.onLine ? 'Cadastro salvo!' : 'Cadastro salvo no aparelho. Sobe quando tiver internet.', incompleto ? 7000 : undefined);
       sincronizar(true).then(() => redesenharSeLeitura());
       ir('cadastro', null, false); S.hist.pop();
+      if (podeZap(novo)) oferecerBoasVindas(novo);
     };
     form.addEventListener('submit', (e) => { e.preventDefault(); salvarForm(false); });
     if ($('#b-rasc')) $('#b-rasc').onclick = () => salvarForm(true);
@@ -1204,6 +1310,7 @@
     aviso(finalizando ? 'Cadastro finalizado!' : dados.incompleto ? `Salvo como INCOMPLETO. Falta: ${faltaNoCadastro(ed).join(', ') || 'finalizar'}.` : 'Alterações salvas.', dados.incompleto ? 6000 : undefined);
     sincronizar(true).then(() => redesenharSeLeitura());
     voltar();
+    if (finalizando && podeZap(ed) && !(ed.msg_enviadas || {}).boas) oferecerBoasVindas(ed);
   }
 
   function modalRepetido(e) {
@@ -1238,10 +1345,16 @@
         <a class="btn btn-sec" href="${zapLink(e.celular)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       </div>
       ${e.lat ? `<a class="btn btn-pri btn-bloco" href="${mapsPonto(e.lat, e.lng)}" target="_blank" rel="noopener" style="margin-bottom:10px">${icone('pino')} Abrir a casa no mapa</a>` : '<p class="mudo pequeno">Sem localização marcada.</p>'}
+      ${!e.incompleto ? `<div class="cartao"><div style="font-size:13px;font-weight:600;margin-bottom:6px">Mensagens no WhatsApp</div>
+        ${podeZap(e) ? TIPOS_ZAP.map(([t, rot]) => { const q = (e.msg_enviadas || {})[t]; const lib = tipoLiberado(t);
+          return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--linha)"><span>${rot}${t === 'boas' ? '' : ' · ' + ddmm(diaDoTipo(t))}<br><small class="mudo">${q ? 'enviada ' + esc(dataHora(q)) : lib ? 'ainda não enviada' : 'libera no dia ' + ddmm(diaDoTipo(t))}</small></span>
+          <button class="btn ${q ? 'btn-sec' : 'btn-zap'}" style="min-height:38px;font-size:13px;flex:none" data-zap1="${t}" ${lib ? '' : 'disabled'}>${q ? 'De novo' : 'Enviar'}</button></div>`; }).join('')
+        : `<p class="mudo pequeno" style="margin:0">${!e.aceita_whatsapp ? 'Esta pessoa não autorizou receber mensagens no WhatsApp. Para mudar, edite o cadastro e marque a autorização.' : 'Sem celular certo para enviar.'}</p>`}</div>` : ''}
       ${S.admin && !e.incompleto ? `<button class="btn ${e.ja_votou ? 'btn-sec' : 'btn-tracejado'} btn-bloco" id="b-votou" style="margin-bottom:16px">${icone('ok')} ${e.ja_votou ? 'Desmarcar "já votou"' : 'Marcar que já votou'}</button>` : ''}
       ${!S.admin && prazoRestante(e) ? `<p class="mudo pequeno">${esc(prazoRestante(e))}</p>` : ''}
       <div class="linha-btns">${e.incompleto && podeCorrigir(e) ? `<button class="btn btn-pri" id="b-edit">Terminar cadastro</button>` : `<button class="btn btn-sec" id="b-edit">${S.admin || podeCorrigir(e) ? 'Editar' : 'Pedir alteração'}</button>`}${S.admin ? '<button class="btn btn-perigo" id="b-apagar">Apagar</button>' : ''}</div>`;
 
+    $$('[data-zap1]').forEach((b) => b.onclick = async () => { await enviarZap(e, b.dataset.zap1); desenhar('eleitor', params); });
     if ($('#b-votou')) $('#b-votou').onclick = async () => {
       if (e._pendente) return aviso('Espere este cadastro subir para o servidor.');
       const valor = !e.ja_votou;
@@ -1338,7 +1451,7 @@
       <div class="cartao cand-cartao">
         ${c.foto ? `<img class="cand-foto" src="${esc(c.foto)}" alt="Foto de ${esc(c.nome)}">` : '<div class="cand-foto">Foto</div>'}
         <h2 style="font-size:24px;margin:12px 0 6px">${esc(c.nome)}</h2>
-        <div style="display:flex;flex-direction:column;gap:8px;align-items:center"><span class="num-urna grande">Nº ${esc(c.numero || '00')}</span><span class="mudo">Conselho Tutelar · Curuçá</span></div>
+        <div style="display:flex;flex-direction:column;gap:8px;align-items:center">${c.numero ? `<span class="num-urna grande">Nº ${esc(c.numero)}</span>` : ''}<span class="mudo">Conselho Tutelar · Curuçá</span></div>
       </div>
       ${c.bio ? `<div class="rotulo">Sobre mim</div><div class="cartao texto">${esc(c.bio)}</div>` : ''}
       <div class="rotulo">O que faz o Conselho Tutelar</div>
@@ -1406,16 +1519,26 @@
       </div>
       <div class="cartao">
         <label class="campo">Nome de urna<input name="nome" value="${esc(c.nome)}" required></label>
-        <div class="grade2"><label class="campo">Número<input name="numero" value="${esc(c.numero || '')}"></label>
+        <div class="grade2"><label class="campo">Número (deixe em branco até ser liberado)<input name="numero" inputmode="numeric" value="${esc(c.numero || '')}"></label>
         <label class="campo">Meta de votos<input name="meta" type="number" min="1" value="${esc(c.meta)}"></label></div>
         <label class="campo">Telefone de contato (aparece nos bloqueios)<input name="telefone" type="tel" value="${esc(c.telefone)}"></label>
         <label class="campo">Sobre mim (biografia)<textarea name="bio" placeholder="Sua trajetória, formação e trabalho na comunidade">${esc(c.bio || '')}</textarea></label>
         <label class="campo">O que faz o Conselho Tutelar<textarea name="sobre_ct">${esc(c.sobre_ct || '')}</textarea></label>
+      </div>
+      <div class="cartao">
+        <div style="font-size:15px;font-weight:700;margin-bottom:4px">Mensagens no WhatsApp</div>
+        <p class="mudo pequeno" style="margin:0 0 10px">Palavras que o app troca sozinho: <b>{nome}</b> (primeiro nome da pessoa), <b>{candidato}</b> (seu nome e, quando preenchido, o número) e <b>{data}</b> (dia da eleição).</p>
+        <label class="campo">Dia da eleição<input name="data_eleicao" type="date" value="${esc(c.data_eleicao || '2027-10-03')}"></label>
+        <label class="campo">Boas-vindas (enviada ao finalizar o cadastro)<textarea name="msg_boasvindas" rows="4">${esc(c.msg_boasvindas || MSG_PADRAO.boas)}</textarea></label>
+        <label class="campo">Lembrete (2 dias antes e 1 dia antes)<textarea name="msg_lembrete" rows="4">${esc(c.msg_lembrete || MSG_PADRAO.lembrete)}</textarea></label>
+        <label class="campo">Dia da eleição<textarea name="msg_dia" rows="3">${esc(c.msg_dia || MSG_PADRAO.dia)}</textarea></label>
+        <button type="button" class="btn btn-sec" id="b-msg-padrao" style="min-height:40px;font-size:13px">Voltar aos textos sugeridos</button>
         <div class="mudo pequeno" style="margin-bottom:6px">Textos prontos (com base no ECA) — toque para usar:</div>
         <div id="prontos" style="display:flex;flex-direction:column;gap:6px">${TEXTOS_ECA.map((t, i) => `<button type="button" class="btn btn-sec" data-t="${i}" style="text-align:left;font-weight:500;font-size:13px;padding:10px 12px;line-height:1.35;justify-content:flex-start">${esc(t)}</button>`).join('')}</div>
       </div>
       <button class="btn btn-pri btn-bloco" type="submit">Salvar e atualizar para toda a equipe</button></form>`;
     const f = $('#f-cand');
+    $('#b-msg-padrao').onclick = () => { f.msg_boasvindas.value = MSG_PADRAO.boas; f.msg_lembrete.value = MSG_PADRAO.lembrete; f.msg_dia.value = MSG_PADRAO.dia; aviso('Textos sugeridos de volta. Toque em "Salvar" para confirmar.'); };
     $$('[data-t]').forEach((b) => b.addEventListener('click', () => {
       const t = TEXTOS_ECA[Number(b.dataset.t)];
       f.sobre_ct.value = f.sobre_ct.value.trim() ? f.sobre_ct.value.trim() + '\n\n' + t : t;
@@ -1456,7 +1579,9 @@
       ev.preventDefault();
       if (!navigator.onLine) return aviso('Precisa de internet para salvar.');
       const dados = { nome: f.nome.value.trim(), numero: f.numero.value.trim(), meta: Number(f.meta.value) || 800,
-        telefone: f.telefone.value.trim(), bio: f.bio.value.trim(), sobre_ct: f.sobre_ct.value.trim(), foto };
+        telefone: f.telefone.value.trim(), bio: f.bio.value.trim(), sobre_ct: f.sobre_ct.value.trim(), foto,
+        data_eleicao: f.data_eleicao.value || '2027-10-03',
+        msg_boasvindas: f.msg_boasvindas.value.trim() || null, msg_lembrete: f.msg_lembrete.value.trim() || null, msg_dia: f.msg_dia.value.trim() || null };
       const { data, error } = await S.sb.from('candidato').update(dados).eq('id', 1).select().single();
       if (error) return aviso('Não foi possível salvar: ' + error.message);
       S.candidato = data; await salvar('candidato');

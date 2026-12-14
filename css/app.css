@@ -210,3 +210,12 @@ a{color:var(--azul)}
 .filtros select{max-width:100%}
 .filtros{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));overflow:visible}
 .filtros select{min-width:0;width:100%}
+/* v1.6 — WhatsApp */
+.btn-zap{background:#1F9D55;color:#fff;border-color:#1F9D55}
+.btn-zap:disabled,.btn:disabled{opacity:.45}
+.zap-previa{background:#E7F7DD;border:1px solid #C9E8B5;border-radius:12px 12px 12px 2px;padding:10px 12px;font-size:14px;line-height:1.45;color:#14213D;margin:6px 0 12px;white-space:pre-wrap}
+.abas-zap{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
+.abas-zap button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:13px}
+.abas-zap button small{font-size:11px;opacity:.8}
+.abas-zap button.bloq{opacity:.55}
+.abas-zap button{padding:6px 4px;min-height:48px}
