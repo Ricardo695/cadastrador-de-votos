@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '1.7.0';
+  const VERSAO = '1.7.1';
   const C = window.CONFIG || {};
   const CENTRO_CURUCA = [-0.7339, -47.855];
 
@@ -607,6 +607,8 @@
   }
   // o que falta para finalizar um rascunho
   const SEM_NOME = 'Sem nome';
+  // na lista aparece como a pessoa é conhecida; sem apelido, o nome completo
+  const nomeVisivel = (e) => (e.apelido && e.apelido.trim()) || e.nome || SEM_NOME;
   function faltaNoCadastro(e) {
     const f = [];
     if (!e.nome || e.nome === SEM_NOME || e.nome.length < 3) f.push('nome');
@@ -669,14 +671,14 @@
     const sel = e.incompleto ? '<span class="selo incompleto">INCOMPLETO</span>' : e.ja_votou ? '<span class="selo votou">VOTOU</span>' : `<span class="selo ${e.intencao}">${e.intencao === 'sim' ? 'SIM' : e.intencao === 'talvez' ? 'TALVEZ' : 'NÃO'}</span>`;
     const lugar = e.localidade_id ? lugarDe(e) : 'sem bairro / interior';
     const fim = e.incompleto ? `falta: ${faltaNoCadastro(e).join(', ')}` : `${vaoVotarDe(e)} de ${votosCasaDe(e)} vão votar`;
-    return `<button class="item" data-eleitor="${esc(e.id)}"><div class="corpo"><div class="t">${esc(e.nome)}</div>
+    return `<button class="item" data-eleitor="${esc(e.id)}"><div class="corpo"><div class="t">${esc(nomeVisivel(e))}</div>
       <div class="s">${esc(fmtCel(e.celular))} · ${esc(lugar)} · ${esc(fim)}${e._pendente ? ' · aguardando envio' : ''}</div></div>${sel}</button>`;
   }
   function ligarItens(raiz) { $$('[data-eleitor]', raiz).forEach((b) => b.addEventListener('click', () => ir('eleitor', { id: b.dataset.eleitor }))); }
 
   // ---------- WhatsApp: boas-vindas e lembretes (um por um, pelo celular de quem cadastrou) ----------
   const MSG_PADRAO = {
-    boas: 'Olá, {nome}! Obrigado pela conversa e por participar da escolha do Conselho Tutelar de Curuçá, junto com {candidato}. Anote na agenda: a votação será no {data}, das 8h às 17h. Um abraço!',
+    boas: 'Olá, {nome}! Obrigado pela conversa e por participar do Processo de Escolha do Conselho Tutelar de Curuçá, junto com {candidato}. Anote na sua agenda: A votação será no {data}, das 8h às 17h. Um abraço!',
     lembrete: 'Oi, {nome}! Passando para lembrar: {data} tem eleição do Conselho Tutelar, das 8h às 17h. Leve seu documento com foto. Conto com você, {candidato}.',
     dia: 'Bom dia, {nome}! Hoje é o dia da eleição do Conselho Tutelar, até as 17h. Não esqueça!'
   };
@@ -700,7 +702,7 @@
     const modelo = (tipo === 'boas' ? c.msg_boasvindas : tipo === 'dia' ? c.msg_dia : c.msg_lembrete) || MSG_PADRAO[tipo === 'boas' ? 'boas' : tipo === 'dia' ? 'dia' : 'lembrete'];
     const d = dataEleicao();
     const candidato = (c.nome || 'Ricardo Monteiro') + (c.numero ? `, nº ${c.numero}` : '');
-    const nome = e.nome && e.nome !== SEM_NOME ? primeiroNome(e.nome) : '';
+    const nome = (e.apelido && e.apelido.trim()) || (e.nome && e.nome !== SEM_NOME ? primeiroNome(e.nome) : '');
     return modelo.replace(/\{nome\}/g, nome).replace(/\{candidato\}/g, candidato)
       .replace(/\{data\}/g, `${DIAS_SEMANA[d.getDay()]}, ${ddmm(d)}/${d.getFullYear()}`)
       .replace(/\{numero\}/g, c.numero || '').replace(/ ,/g, ',').replace(/Olá, !/g, 'Olá!').replace(/Oi, !/g, 'Oi!').replace(/Bom dia, !/g, 'Bom dia!');
@@ -719,7 +721,7 @@
   }
   function oferecerBoasVindas(e) {
     const m = abrirModal(`<h2>Cadastro salvo!</h2>
-      <p class="mudo" style="font-size:15px">Envie agora a mensagem de boas-vindas para <b>${esc(e.nome)}</b> pelo seu WhatsApp. Ele abre com o texto pronto; é só tocar em enviar.</p>
+      <p class="mudo" style="font-size:15px">Envie agora a mensagem de boas-vindas para <b>${esc(nomeVisivel(e))}</b> pelo seu WhatsApp. Ele abre com o texto pronto; é só tocar em enviar.</p>
       <div class="zap-previa">${esc(textoZap('boas', e))}</div>
       <button class="btn btn-zap btn-bloco" id="b-zap-ok">${icone('fone')} Enviar boas-vindas no WhatsApp</button>
       <button class="btn btn-sec btn-bloco" data-fechar style="margin-top:8px">Agora não</button>`);
@@ -742,7 +744,7 @@
       const sub = t === 'boas' ? 'ao cadastrar' : ddmm(diaDoTipo(t));
       return `<button data-aba="${t}" class="${t === abaZap ? 'sel' : ''}${lib ? '' : ' bloq'}">${rot}<small>${sub}</small></button>`;
     }).join('');
-    const lista = base.slice().sort((a, b) => (!!(a.msg_enviadas || {})[abaZap]) - (!!(b.msg_enviadas || {})[abaZap]) || a.nome.localeCompare(b.nome, 'pt-BR'));
+    const lista = base.slice().sort((a, b) => (!!(a.msg_enviadas || {})[abaZap]) - (!!(b.msg_enviadas || {})[abaZap]) || nomeVisivel(a).localeCompare(nomeVisivel(b), 'pt-BR'));
     const lib = tipoLiberado(abaZap);
     const enviados = lista.filter((e) => (e.msg_enviadas || {})[abaZap]).length;
     const exemplo = lista[0] || { nome: 'Maria' };
@@ -757,7 +759,7 @@
       <div class="mudo pequeno" style="margin:8px 2px">${enviados} de ${lista.length} já receberam${semAut ? ` · ${semAut} cadastro(s) completo(s) sem autorização ou sem celular certo` : ''}</div>
       <div class="lista">${lista.map((e) => {
         const quando = (e.msg_enviadas || {})[abaZap];
-        return `<div class="item" style="cursor:default"><div class="corpo"><div class="t">${esc(e.nome)}</div><div class="s">${esc(fmtCel(e.celular))}${quando ? ' · enviada ' + esc(dataHora(quando)) : ''}</div></div>
+        return `<div class="item" style="cursor:default"><div class="corpo"><div class="t">${esc(nomeVisivel(e))}</div><div class="s">${esc(fmtCel(e.celular))}${quando ? ' · enviada ' + esc(dataHora(quando)) : ''}</div></div>
           <button class="btn ${quando ? 'btn-sec' : 'btn-zap'}" style="min-height:40px;font-size:13px;flex:none" data-zap="${esc(e.id)}" ${lib ? '' : 'disabled'}>${quando ? 'Enviar de novo' : 'Enviar'}</button></div>`;
       }).join('') || '<div class="vazio">Ninguém para enviar ainda. Só aparecem cadastros completos que autorizaram receber mensagens no WhatsApp.</div>'}</div>
       ${S.admin ? '<p class="mudo pequeno" style="margin-top:12px">Os textos, o número e a data da eleição você muda em "Editar candidato".</p>' : ''}`;
@@ -1120,6 +1122,7 @@
     $('#tela').innerHTML = `<form id="f-cad" novalidate>
       <div class="cartao">
         <label class="campo">Nome completo<input name="nome" value="${esc(f.nome && f.nome !== SEM_NOME ? f.nome : '')}" autocomplete="off"></label>
+        <label class="campo">Como é conhecido(a) <span class="mudo" style="font-weight:400">(apelido, opcional)</span><input name="apelido" value="${esc(f.apelido || '')}" placeholder="Ex.: Zé, Dona Maria, Tonico" autocomplete="off"></label>
         <label class="campo">Celular (é ele que diferencia uma pessoa da outra)<input name="celular" type="tel" inputmode="tel" value="${esc(f.celular ? fmtCel(f.celular) : '')}" placeholder="(91) 9 0000-0000"></label>
         <label class="campo">Endereço<input name="endereco" value="${esc(enderecoInicial)}" placeholder="Rua Lauro Sodré, 80" autocomplete="off"></label>
         <div class="campo ac" style="position:relative">
@@ -1317,7 +1320,8 @@
         bairro_id, bairro: bairro_id ? (S.bairros.find((b) => b.id === bairro_id) || {}).nome || null : null, referencia: form.referencia.value.trim() || null,
         lat: f.lat || null, lng: f.lng || null, votos_casa: f.votos_casa, vao_votar: temIntencao ? f.vao_votar : 0, votantes_casa: f.votos_casa - 1,
         intencao: temIntencao ? f.intencao : null, consentimento: true, incompleto,
-        aceita_whatsapp: form.aceita_whatsapp.checked
+        aceita_whatsapp: form.aceita_whatsapp.checked,
+        apelido: form.apelido.value.trim().replace(/\s+/g, ' ') || null
       };
       if (ed) return salvarEdicao(ed, dados);
       const agora = new Date().toISOString();
@@ -1368,7 +1372,7 @@
     if (!e) { $('#tela').innerHTML = '<div class="vazio">Cadastro não encontrado (pode ter sido apagado).</div>'; return; }
     const lugar = lugarDe(e);
     $('#tela').innerHTML = `<div class="cartao">
-        <h2 style="font-size:22px">${esc(e.nome)}</h2>
+        <h2 style="font-size:22px">${esc(nomeVisivel(e))}</h2>${e.apelido ? `<div class="mudo" style="margin-top:2px">${esc(e.nome)}</div>` : ''}
         <div style="margin:6px 0 12px">${e.incompleto ? '<span class="selo incompleto">INCOMPLETO</span>' : ''}${e.ja_votou ? '<span class="selo votou">JÁ VOTOU</span>' : ''} ${e.intencao ? `<span class="selo ${e.intencao}">${e.intencao === 'sim' ? 'VAI VOTAR: SIM' : e.intencao === 'talvez' ? 'TALVEZ' : 'NÃO'}</span>` : ''}${e._pendente ? ' <span class="selo offline">AGUARDANDO ENVIO</span>' : ''}</div>
         ${e.incompleto ? `<div class="gps-alerta" style="margin:0 0 12px">Rascunho. Falta preencher: <b>${esc(faltaNoCadastro(e).join(', '))}</b>. Não entra na contagem até ser finalizado.</div>` : ''}
         <dl class="dados">
@@ -1453,13 +1457,13 @@
         if (filtro.por && e.cadastrado_por !== filtro.por) return false;
         if (filtro.so === 'incompletos' && !e.incompleto) return false;
         if (q) {
-          const alvo = normTxt([e.nome, e.endereco, nomeBairro(e), e.referencia, e.localidade_id ? nomeLocal(e.localidade_id) : ''].join(' '));
+          const alvo = normTxt([e.nome, e.apelido, e.endereco, nomeBairro(e), e.referencia, e.localidade_id ? nomeLocal(e.localidade_id) : ''].join(' '));
           if (!alvo.includes(q) && !(qd.length >= 3 && String(e.celular || '').includes(qd))) return false;
         }
         return true;
       });
       // rascunhos primeiro, depois por nome
-      r = r.sort((a, b) => (b.incompleto ? 1 : 0) - (a.incompleto ? 1 : 0) || a.nome.localeCompare(b.nome, 'pt-BR'));
+      r = r.sort((a, b) => (b.incompleto ? 1 : 0) - (a.incompleto ? 1 : 0) || nomeVisivel(a).localeCompare(nomeVisivel(b), 'pt-BR'));
       const c = contas(r);
       $('#resumo').textContent = `${c.total} cadastro(s) · ${c.vao} vão votar${c.incompletos ? ` · ${c.incompletos} incompleto(s)` : ''}`;
       const mostrar = r.slice(0, 300);
@@ -1695,7 +1699,7 @@
     const limites = [];
     pts.forEach((e) => {
       L.circleMarker([e.lat, e.lng], { radius: 7, color: '#14213D', weight: 1, fillColor: corDe(e), fillOpacity: 0.9 })
-        .addTo(m).bindPopup(`<b>${esc(e.nome)}</b><br>${esc(fmtCel(e.celular))}<br>${esc(lugarDe(e))}<br><a href="#" data-pop="${esc(e.id)}">Abrir cadastro</a>`);
+        .addTo(m).bindPopup(`<b>${esc(nomeVisivel(e))}</b>${e.apelido ? `<br><small>${esc(e.nome)}</small>` : ''}<br>${esc(fmtCel(e.celular))}<br>${esc(lugarDe(e))}<br><a href="#" data-pop="${esc(e.id)}">Abrir cadastro</a>`);
       limites.push([e.lat, e.lng]);
     });
     S.localidades.forEach((l) => {
@@ -2107,9 +2111,9 @@
 
   // ---------- exportar ----------
   function exportarCSV() {
-    const cab = ['Nome', 'Celular', 'Zona', 'Localidade', 'Endereço', 'Número', 'Bairro', 'Referência', 'Latitude', 'Longitude', 'Votos na casa', 'Vão votar', 'Intenção', 'Já votou', 'Cadastrado por', 'Cadastrado em'];
+    const cab = ['Nome', 'Conhecido(a) como', 'Situação', 'Celular', 'Zona', 'Localidade', 'Endereço', 'Número', 'Bairro', 'Referência', 'Latitude', 'Longitude', 'Votos na casa', 'Vão votar', 'Intenção', 'Já votou', 'Cadastrado por', 'Cadastrado em'];
     const cel = (v) => { const s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    const linhas = S.eleitores.map((e) => [e.nome, fmtCel(e.celular), e.zona, nomeLocal(e.localidade_id), e.endereco, e.numero, nomeBairro(e), e.referencia, e.lat, e.lng, votosCasaDe(e), vaoVotarDe(e), e.intencao, e.ja_votou ? 'sim' : 'não', nomePerfil(e.cadastrado_por), new Date(e.cadastrado_em).toLocaleString('pt-BR')].map(cel).join(';'));
+    const linhas = S.eleitores.map((e) => [e.nome, e.apelido || '', e.incompleto ? 'incompleto' : 'completo', fmtCel(e.celular), e.zona, nomeLocal(e.localidade_id), e.endereco, e.numero, nomeBairro(e), e.referencia, e.lat, e.lng, votosCasaDe(e), vaoVotarDe(e), e.intencao, e.ja_votou ? 'sim' : 'não', nomePerfil(e.cadastrado_por), new Date(e.cadastrado_em).toLocaleString('pt-BR')].map(cel).join(';'));
     const blob = new Blob(['﻿' + [cab.join(';')].concat(linhas).join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     a.download = `cadastros-${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(a); a.click();
