@@ -15,7 +15,7 @@ O app funciona no celular e no computador, com ou sem internet. Ele tem duas par
    - Nome: `cadastrador-votos`
    - Região: **South America (São Paulo)**
    - Crie uma senha do banco e guarde.
-2. Quando o projeto ficar pronto, abra **SQL Editor** > **New query**. Cole todo o conteúdo do arquivo `supabase/setup.sql` e clique em **Run**. A mensagem deve ser "Success". Depois rode, um de cada vez e nesta ordem, os arquivos `atualizacao-1.1.sql`, `atualizacao-1.2.sql`, `atualizacao-1.4.sql`, `atualizacao-1.5.sql`, `atualizacao-1.5-bairros.sql` , `atualizacao-1.5.1.sql` e `atualizacao-1.6.sql`.
+2. Quando o projeto ficar pronto, abra **SQL Editor** > **New query**. Cole todo o conteúdo do arquivo `supabase/setup.sql` e clique em **Run**. A mensagem deve ser "Success". Depois rode, um de cada vez e nesta ordem, os arquivos `atualizacao-1.1.sql`, `atualizacao-1.2.sql`, `atualizacao-1.4.sql`, `atualizacao-1.5.sql`, `atualizacao-1.5-bairros.sql` , `atualizacao-1.5.1.sql` , `atualizacao-1.6.sql` e `atualizacao-1.7.sql`.
 3. Vá em **Authentication** > **Sign In / Providers** > **Email**. **Desligue** a opção **Confirm email** e salve. Ninguém recebe e-mail: o login é só por usuário e senha.
 4. Vá em **Project Settings** > **API** e copie:
    - o **Project URL**, que começa com `https://` e termina em `.supabase.co`;
@@ -56,6 +56,7 @@ O app funciona no celular e no computador, com ou sem internet. Ele tem duas par
 - **Rascunho (incompleto):** também dá para tocar em "Salvar como rascunho" de propósito. O rascunho fica aberto para quem fez até ser finalizado e não entra na contagem. No seu painel aparece "X cadastros incompletos".
 - **Meta para todos:** no topo do Início (equipe) e do Painel (você): meta, quanto a pessoa conquistou e quanto **falta conquistar** somando a equipe toda. Ninguém da equipe vê os cadastros dos outros, só o número.
 - **Mensagens no WhatsApp:** com a autorização da pessoa marcada no cadastro, ao finalizar aparece "Enviar boas-vindas no WhatsApp": o WhatsApp de quem cadastrou abre com o texto pronto e é só tocar em enviar (uma por vez, sem robô). Em **Mensagens no WhatsApp** ficam as listas de boas-vindas e dos lembretes (2 dias antes, 1 dia antes e no dia da eleição). A equipe só consegue mandar cada lembrete no dia dele; você pode mandar a qualquer hora para testar. Textos, número e data da eleição você muda em **Editar candidato**. Confira no edital se a mensagem do dia da votação é permitida.
+- **Resultado das eleições (só você):** atalho no Painel que compara a eleição de 2023 (611 votos, fixo) com a de 2027, que você preenche quando sair o resultado.
 - **Em campo agora:** no topo aparece o nome de quem está com o app aberto e com internet (dados do celular ou Wi-Fi). Some uns 2 minutos depois que a pessoa fecha o app.
 - **Bloquear alguém:** em **Equipe**, toque em **Bloquear**. A pessoa sai do app na hora.
 - **Senhas:** 4 letras ou números. Em **Equipe** você troca a senha de qualquer pessoa e a sua ("Trocar minha senha").

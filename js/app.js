@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '1.6.0';
+  const VERSAO = '1.7.0';
   const C = window.CONFIG || {};
   const CENTRO_CURUCA = [-0.7339, -47.855];
 
@@ -40,6 +40,7 @@
   const zapLink = (t) => 'https://wa.me/55' + normCel(t);
   const mapsPonto = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
   const ICONES = {
+    grafico: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     casa: '<path d="M3 11l9-7 9 7v9H5v-9"/><path d="M10 20v-5h4v5"/>',
     mais: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
     lista: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
@@ -63,12 +64,12 @@
   const S = {
     sb: null, perfil: null, admin: false,
     eleitores: [], perfis: [], localidades: [], bairros: [], candidato: null,
-    veiculos: [], presenca: [], ocorrencias: [], fila: [], placar: null,
+    veiculos: [], presenca: [], ocorrencias: [], fila: [], placar: null, resultado: null,
     online: navigator.onLine, sincronizando: false,
     rota: null, params: null, hist: [], canal: null, pulso: null, mapa: null, ecaCarregado: false
   };
 
-  const CHAVES = ['eleitores', 'perfis', 'localidades', 'bairros', 'candidato', 'veiculos', 'presenca', 'ocorrencias', 'fila', 'perfil', 'placar'];
+  const CHAVES = ['eleitores', 'perfis', 'localidades', 'bairros', 'candidato', 'veiculos', 'presenca', 'ocorrencias', 'fila', 'perfil', 'placar', 'resultado'];
   async function carregarLocal() {
     for (const k of CHAVES) {
       const v = await Local.ler(k, null);
@@ -232,11 +233,13 @@
     const eu = per.find((p) => p.id === S.perfil.id);
     if (eu) { S.perfil = eu; S.admin = eu.papel === 'admin'; }
     if (S.admin) {
-      const [vei, oco] = await Promise.all([
+      const [vei, oco, res] = await Promise.all([
         todos('veiculos', 'id'),
-        S.sb.from('ocorrencias').select('*').order('em', { ascending: false }).limit(200)
+        S.sb.from('ocorrencias').select('*').order('em', { ascending: false }).limit(200),
+        S.sb.from('resultado').select('*').eq('id', 1).maybeSingle()
       ]);
       S.veiculos = vei; S.ocorrencias = oco.data || [];
+      if (res.data) S.resultado = res.data;
     }
     for (const k of CHAVES) await salvar(k);
   }
@@ -443,12 +446,12 @@
     else ir(S.admin ? 'painel' : 'inicio', null, true);
   }
   const TITULOS = {
-    lembretes: 'Mensagens no WhatsApp',
+    lembretes: 'Mensagens no WhatsApp', resultado: 'Resultado das eleições',
     painel: 'Painel da campanha', inicio: 'Cadastrador de Votos', cadastro: 'Novo cadastro', lista: 'Eleitores',
     eleitor: 'Cadastro', candidato: 'Quem é o candidato', candidatoEditar: 'Editar candidato', localidades: 'Localidades e rotas',
     localidadesEditar: 'Editar localidades', veiculos: 'Veículos', equipe: 'Equipe e aparelhos', eca: 'Consultar o ECA'
   };
-  const SO_ADMIN = ['painel', 'localidades', 'localidadesEditar', 'veiculos', 'equipe', 'eca', 'candidatoEditar'];
+  const SO_ADMIN = ['resultado', 'painel', 'localidades', 'localidadesEditar', 'veiculos', 'equipe', 'eca', 'candidatoEditar'];
   function desenhar(rota, params) {
     if (SO_ADMIN.includes(rota) && !S.admin) rota = 'inicio';
     if (S.mapa && rota !== 'localidades') { S.mapa.remove(); S.mapa = null; }
@@ -457,7 +460,7 @@
     $$('#menu button').forEach((b) => b.classList.toggle('ativo', b.dataset.rota === rota));
     const telas = { painel: telaPainel, inicio: telaInicio, cadastro: telaCadastro, lista: telaLista, eleitor: telaEleitor,
       candidato: telaCandidato, candidatoEditar: telaCandidatoEditar, localidades: telaLocalidades, localidadesEditar: telaLocalidadesEditar,
-      veiculos: telaVeiculos, equipe: telaEquipe, eca: telaECA, lembretes: telaLembretes };
+      veiculos: telaVeiculos, equipe: telaEquipe, eca: telaECA, lembretes: telaLembretes, resultado: telaResultado };
     (telas[rota] || telaInicio)(params || {});
     status();
   }
@@ -766,6 +769,43 @@
     });
   }
 
+  // ---------- tela: resultado das eleições (só o administrador) ----------
+  function telaResultado() {
+    const r = S.resultado || { votos_2023: 611, votos_2027: null };
+    const v23 = Number(r.votos_2023) || 611, v27 = r.votos_2027;
+    const dif = v27 != null ? v27 - v23 : null;
+    $('#tela').innerHTML = `
+      <div class="res-grade">
+        <div class="res-cel"><span class="r">Eleição 2023</span><span class="n">${v23}</span><span class="r">votos obtidos</span></div>
+        <div class="res-cel atual"><span class="r">Eleição 2027</span>${v27 != null
+          ? `<span class="n">${v27}</span><span class="r">votos · ${dif >= 0 ? '+' : ''}${dif} em relação a 2023</span>`
+          : '<span class="aberto">em aberto</span><span class="r">aguardando resultado</span>'}</div>
+      </div>
+      <form class="cartao" id="f-res" novalidate>
+        <label class="campo">Votos que obtive em 2027<input name="v27" type="number" inputmode="numeric" min="0" step="1" value="${v27 != null ? esc(v27) : ''}" placeholder="preencha quando sair o resultado"></label>
+        <button class="btn btn-pri btn-bloco" type="submit">Salvar resultado</button>
+        ${v27 != null ? '<button class="btn btn-sec btn-bloco" type="button" id="b-limpar" style="margin-top:8px">Deixar 2027 em aberto de novo</button>' : ''}
+      </form>
+      <p class="mudo pequeno">Só você vê esta tela. O número de 2023 é fixo.</p>`;
+    const gravar = async (valor) => {
+      if (!navigator.onLine) return aviso('Precisa de internet para salvar.');
+      const { data, error } = await S.sb.from('resultado').update({ votos_2027: valor, atualizado_em: new Date().toISOString() }).eq('id', 1).select().single();
+      if (error) return aviso('Não foi possível salvar: ' + error.message);
+      S.resultado = data; await salvar('resultado'); aviso(valor == null ? 'Eleição 2027 de volta para "em aberto".' : 'Resultado salvo.'); desenhar('resultado');
+    };
+    $('#f-res').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const t = $('#f-res').v27.value.trim();
+      if (t === '') return aviso('Digite a quantidade de votos.');
+      const n = Number(t);
+      if (!Number.isInteger(n) || n < 0) return aviso('Digite só números inteiros.');
+      gravar(n);
+    });
+    if ($('#b-limpar')) $('#b-limpar').onclick = async () => {
+      if (await confirmar('Deixar 2027 em aberto?', 'O número salvo de 2027 será apagado.', 'Deixar em aberto')) gravar(null);
+    };
+  }
+
   // ---------- tela: início (equipe) ----------
   function telaInicio() {
     const meus = S.eleitores.filter((e) => e.cadastrado_por === S.perfil.id);
@@ -824,6 +864,7 @@
         <button class="atalho" data-ir="lembretes">${icone('fone')}Mensagens no WhatsApp</button>
         <button class="atalho" id="b-exp">${icone('baixar')}Exportar planilha</button>
         <button class="atalho" data-ir="localidadesEditar">${icone('local')}Editar localidades</button>
+        <button class="atalho" data-ir="resultado">${icone('grafico')}Resultado das eleições</button>
         <button class="atalho" id="b-sair">${icone('sair')}Sair</button>
       </div>
       <p class="rodape">RCMsistemas · versão ${VERSAO}</p>`;

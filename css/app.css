@@ -219,3 +219,11 @@ a{color:var(--azul)}
 .abas-zap button small{font-size:11px;opacity:.8}
 .abas-zap button.bloq{opacity:.55}
 .abas-zap button{padding:6px 4px;min-height:48px}
+/* v1.7 — resultado das eleições */
+.res-grade{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.res-cel{background:#fff;border:1px solid var(--linha);border-radius:14px;padding:14px 8px;text-align:center;display:flex;flex-direction:column;gap:4px}
+.res-cel .n{font-family:'Bebas Neue',sans-serif;font-size:46px;line-height:1;color:var(--azul)}
+.res-cel .r{font-size:12px;color:var(--tinta2);font-weight:600}
+.res-cel .aberto{font-size:22px;font-weight:800;line-height:1.6}
+.res-cel.atual{background:var(--azul);border-color:var(--azul)}
+.res-cel.atual .n,.res-cel.atual .r,.res-cel.atual .aberto{color:#fff}
