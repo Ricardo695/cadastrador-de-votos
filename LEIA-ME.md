@@ -15,7 +15,7 @@ O app funciona no celular e no computador, com ou sem internet. Ele tem duas par
    - Nome: `cadastrador-votos`
    - Região: **South America (São Paulo)**
    - Crie uma senha do banco e guarde.
-2. Quando o projeto ficar pronto, abra **SQL Editor** > **New query**. Cole todo o conteúdo do arquivo `supabase/setup.sql` e clique em **Run**. A mensagem deve ser "Success". Depois rode, um de cada vez e nesta ordem, os arquivos `atualizacao-1.1.sql`, `atualizacao-1.2.sql`, `atualizacao-1.4.sql`, `atualizacao-1.5.sql` e `atualizacao-1.5-bairros.sql`.
+2. Quando o projeto ficar pronto, abra **SQL Editor** > **New query**. Cole todo o conteúdo do arquivo `supabase/setup.sql` e clique em **Run**. A mensagem deve ser "Success". Depois rode, um de cada vez e nesta ordem, os arquivos `atualizacao-1.1.sql`, `atualizacao-1.2.sql`, `atualizacao-1.4.sql`, `atualizacao-1.5.sql`, `atualizacao-1.5-bairros.sql` e `atualizacao-1.5.1.sql`.
 3. Vá em **Authentication** > **Sign In / Providers** > **Email**. **Desligue** a opção **Confirm email** e salve. Ninguém recebe e-mail: o login é só por usuário e senha.
 4. Vá em **Project Settings** > **API** e copie:
    - o **Project URL**, que começa com `https://` e termina em `.supabase.co`;
@@ -52,7 +52,8 @@ O app funciona no celular e no computador, com ou sem internet. Ele tem duas par
   - Nome igual com celular diferente: o app pergunta se é outra pessoa.
 - **O que só você tem:** painel com a meta, mapa e rotas, veículos, equipe e aparelhos, ECA, edição da página do candidato e exportação para planilha.
 - **A equipe** cadastra e vê **só os cadastros que ela mesma fez**, além da página "Quem é o candidato". Ela pode **corrigir os próprios cadastros por 24 horas** depois de finalizar; depois disso, só você. Apagar e marcar "já votou" são só seus. Toda correção e toda tentativa bloqueada ficam registradas em **Equipe**.
-- **Rascunho (incompleto):** no cadastro, "Salvar como rascunho" guarda só com nome, celular e a autorização. O rascunho fica aberto para quem fez até ser finalizado e não entra na contagem. No seu painel aparece "X cadastros incompletos".
+- **O cadastro nunca se perde:** ao tocar em salvar, se faltar algum dado (ou o celular estiver errado), ele é salvo como **INCOMPLETO** e o app avisa o que falta. Basta o nome ou o celular, e a autorização da pessoa.
+- **Rascunho (incompleto):** também dá para tocar em "Salvar como rascunho" de propósito. O rascunho fica aberto para quem fez até ser finalizado e não entra na contagem. No seu painel aparece "X cadastros incompletos".
 - **Meta para todos:** no topo do Início (equipe) e do Painel (você): meta, quanto a pessoa conquistou e quanto **falta conquistar** somando a equipe toda. Ninguém da equipe vê os cadastros dos outros, só o número.
 - **Em campo agora:** no topo aparece o nome de quem está com o app aberto e com internet (dados do celular ou Wi-Fi). Some uns 2 minutos depois que a pessoa fecha o app.
 - **Bloquear alguém:** em **Equipe**, toque em **Bloquear**. A pessoa sai do app na hora.

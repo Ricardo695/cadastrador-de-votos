@@ -1,5 +1,5 @@
 // Service worker: guarda o app no aparelho para abrir sem internet.
-const VERSAO = 'cv-1.5.0';
+const VERSAO = 'cv-1.5.1';
 const ARQUIVOS = [
   './', 'index.html', 'manifest.json', 'css/app.css',
   'js/config.js', 'js/db.js', 'js/app.js', 'js/eca.js',

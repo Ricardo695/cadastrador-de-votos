@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '1.5.0';
+  const VERSAO = '1.5.1';
   const C = window.CONFIG || {};
   const CENTRO_CURUCA = [-0.7339, -47.855];
 
@@ -17,6 +17,7 @@
   function normCel(s) { let d = digitos(s); if (d.length > 11 && d.startsWith('55')) d = d.slice(2); return d; }
   function fmtCel(s) {
     const d = normCel(s);
+    if (!d) return 'sem celular';
     if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 3)} ${d.slice(3, 7)}-${d.slice(7)}`;
     if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
     return d;
@@ -598,8 +599,11 @@
     return h ? `Você ainda pode corrigir por ${h} h e ${m} min.` : `Você ainda pode corrigir por ${m} min.`;
   }
   // o que falta para finalizar um rascunho
+  const SEM_NOME = 'Sem nome';
   function faltaNoCadastro(e) {
     const f = [];
+    if (!e.nome || e.nome === SEM_NOME || e.nome.length < 3) f.push('nome');
+    if (!e.celular || e.celular.length < 10 || e.celular.length > 11) f.push('celular');
     if (!e.localidade_id) f.push('bairro / interior');
     else if (bairrosDe(e.localidade_id).length && !e.bairro_id) f.push('bairro');
     if (e.intencao !== 'sim' && e.intencao !== 'nao') f.push('vai votar (NÃO ou SIM)');
@@ -971,8 +975,8 @@
 
     $('#tela').innerHTML = `<form id="f-cad" novalidate>
       <div class="cartao">
-        <label class="campo">Nome completo<input name="nome" value="${esc(f.nome || '')}" autocomplete="off" required></label>
-        <label class="campo">Celular (é ele que diferencia uma pessoa da outra)<input name="celular" type="tel" inputmode="tel" value="${esc(f.celular ? fmtCel(f.celular) : '')}" placeholder="(91) 9 0000-0000" required></label>
+        <label class="campo">Nome completo<input name="nome" value="${esc(f.nome && f.nome !== SEM_NOME ? f.nome : '')}" autocomplete="off"></label>
+        <label class="campo">Celular (é ele que diferencia uma pessoa da outra)<input name="celular" type="tel" inputmode="tel" value="${esc(f.celular ? fmtCel(f.celular) : '')}" placeholder="(91) 9 0000-0000"></label>
         <label class="campo">Endereço<input name="endereco" value="${esc(enderecoInicial)}" placeholder="Rua Lauro Sodré, 80" autocomplete="off"></label>
         <div class="campo ac" style="position:relative">
           <label for="ac-local">Bairro / interior</label>
@@ -1001,7 +1005,7 @@
         ${ed && prazoRestante(ed) ? `<p class="mudo pequeno" style="margin:0 0 8px">${esc(prazoRestante(ed))}</p>` : ''}
         <button class="btn btn-pri btn-bloco" type="submit" style="min-height:54px">${!ed ? 'Salvar cadastro' : ed.incompleto ? 'Finalizar cadastro' : 'Salvar alterações'}</button>
         ${!ed || ed.incompleto ? `<button class="btn btn-sec btn-bloco" type="button" id="b-rasc" style="margin-top:10px">${ed ? 'Salvar rascunho e terminar depois' : 'Salvar como rascunho (incompleto)'}</button>
-        <p class="mudo pequeno" style="margin:6px 0 0">No rascunho bastam nome, celular e a autorização. Ele não entra na contagem até ser finalizado.</p>` : ''}
+        <p class="mudo pequeno" style="margin:6px 0 0">O cadastro nunca se perde: se faltar algum dado, ele é salvo como INCOMPLETO e você termina depois. Só não entra na contagem até ser finalizado.</p>` : ''}
       </div></form>`;
 
     const form = $('#f-cad');
@@ -1130,40 +1134,44 @@
     form.celular.addEventListener('blur', () => { if (normCel(form.celular.value).length >= 10) form.celular.value = fmtCel(form.celular.value); });
 
     const salvarForm = async (rascunho) => {
-      const nome = form.nome.value.trim().replace(/\s+/g, ' ');
-      const cel = normCel(form.celular.value);
-      if (nome.length < 3) return aviso('Escreva o nome da pessoa.');
-      if (cel.length < 10 || cel.length > 11) return aviso('Confira o celular: DDD + número (ex.: 91 9 8888-7777).');
+      // Regra: o que for digitado nunca se perde. Faltou algo? Salva como INCOMPLETO e avisa o que falta.
+      const nomeDigitado = form.nome.value.trim().replace(/\s+/g, ' ');
+      const celDigitado = normCel(form.celular.value);
+      if (!nomeDigitado && !celDigitado) return aviso('Escreva pelo menos o nome ou o celular da pessoa.');
+      if (!form.consentimento.checked) return aviso('Marque que a pessoa autorizou guardar os dados. Sem a autorização não dá para salvar (lei de proteção de dados).', 6000);
+      const nome = nomeDigitado || SEM_NOME;
+      const celOk = celDigitado.length >= 10 && celDigitado.length <= 11;
+      const cel = celDigitado || null;
       const localidade_id = f.localidade_id || null;
       const temBairros = localidade_id ? bairrosDe(localidade_id).length > 0 : false;
       const bairro_id = temBairros ? (f.bairro_id || null) : null;
-      if (!rascunho) {
-        if (!localidade_id) { inp.focus(); return aviso('Em "Bairro / interior", digite e toque no nome certo da lista. Se ainda não sabe, use "Salvar como rascunho".'); }
-        if (temBairros && !bairro_id) return aviso(`Escolha o bairro de ${nomeCurto(localidade_id)}.`);
-        if (f.intencao !== 'sim' && f.intencao !== 'nao') return aviso('Marque se vai votar: NÃO ou SIM.');
+      const temIntencao = f.intencao === 'sim' || f.intencao === 'nao';
+      const faltas = faltaNoCadastro({ nome, celular: cel, localidade_id, bairro_id, intencao: f.intencao });
+      const incompleto = !!rascunho || faltas.length > 0;
+      if (ed && !ed.incompleto && faltas.length) {
+        // cadastro já finalizado não volta a ser rascunho: o que já está salvo continua salvo
+        return aviso(`Para salvar a correção, preencha: ${faltas.join(', ')}. O cadastro anterior continua salvo.`, 7000);
       }
-      if (!form.consentimento.checked) return aviso('Marque que a pessoa autorizou o cadastro.');
 
       // celular repetido = mesma pessoa (o servidor confere também os cadastros dos outros)
-      const rep = await conferirCelular(cel, ed && ed.id);
+      const rep = celOk ? await conferirCelular(cel, ed && ed.id) : null;
       if (rep && rep.local) return modalRepetido(rep.local);
       if (rep && rep.remoto) return modalRepetidoRemoto({ cadastrado_por: rep.remoto.cadastrado_por, eleitor: rep.remoto.eleitor, cadastrado_em: rep.remoto.cadastrado_em });
       // mesmo nome, celular diferente: pode ser homônimo
       if (!ed) {
-        const homonimo = S.eleitores.find((x) => normTxt(x.nome) === normTxt(nome));
+        const homonimo = nomeDigitado && S.eleitores.find((x) => normTxt(x.nome) === normTxt(nome));
         if (homonimo) {
           const outra = await confirmar('Já existe alguém com este nome',
             `${homonimo.nome} · ${fmtCel(homonimo.celular)} · ${homonimo.localidade_id ? nomeLocal(homonimo.localidade_id) : 'sem local'} — cadastrado por ${nomePerfil(homonimo.cadastrado_por)}. O celular é diferente. É outra pessoa?`, 'É outra pessoa, salvar');
           if (!outra) return;
         }
       }
-      const temIntencao = f.intencao === 'sim' || f.intencao === 'nao';
       const dados = {
         nome, celular: cel, zona: localidade_id ? f.zona : null, localidade_id,
         endereco: form.endereco.value.trim().replace(/\s+/g, ' ') || null, numero: null,
         bairro_id, bairro: bairro_id ? (S.bairros.find((b) => b.id === bairro_id) || {}).nome || null : null, referencia: form.referencia.value.trim() || null,
         lat: f.lat || null, lng: f.lng || null, votos_casa: f.votos_casa, vao_votar: temIntencao ? f.vao_votar : 0, votantes_casa: f.votos_casa - 1,
-        intencao: temIntencao ? f.intencao : null, consentimento: true, incompleto: !!rascunho
+        intencao: temIntencao ? f.intencao : null, consentimento: true, incompleto
       };
       if (ed) return salvarEdicao(ed, dados);
       const agora = new Date().toISOString();
@@ -1171,10 +1179,10 @@
       S.eleitores.push(novo);
       const envio = Object.assign({}, novo); // finalizado_em é o servidor que marca
       S.fila.push({ op: 'inserir', id: novo.id, usuario: S.perfil.id, dados: envio });
-      if (!rascunho) novo.finalizado_em = agora;
+      if (!incompleto) novo.finalizado_em = agora;
       await salvar('eleitores'); await salvar('fila');
-      aviso(rascunho ? 'Rascunho salvo. Ele fica em "Rascunhos para terminar" até você finalizar.'
-        : navigator.onLine ? 'Cadastro salvo!' : 'Cadastro salvo no aparelho. Sobe quando tiver internet.', rascunho ? 5000 : undefined);
+      aviso(incompleto ? `Salvo como INCOMPLETO${faltas.length ? '. Falta: ' + faltas.join(', ') : ''}. Ele fica em "Rascunhos para terminar".`
+        : navigator.onLine ? 'Cadastro salvo!' : 'Cadastro salvo no aparelho. Sobe quando tiver internet.', incompleto ? 7000 : undefined);
       sincronizar(true).then(() => redesenharSeLeitura());
       ir('cadastro', null, false); S.hist.pop();
     };
@@ -1193,7 +1201,7 @@
     if (naFila) Object.assign(naFila.dados, dados);
     else S.fila.push({ op: 'alterar', id: ed.id, usuario: S.perfil.id, dados });
     await salvar('eleitores'); await salvar('fila');
-    aviso(finalizando ? 'Cadastro finalizado!' : dados.incompleto ? 'Rascunho atualizado.' : 'Alterações salvas.');
+    aviso(finalizando ? 'Cadastro finalizado!' : dados.incompleto ? `Salvo como INCOMPLETO. Falta: ${faltaNoCadastro(ed).join(', ') || 'finalizar'}.` : 'Alterações salvas.', dados.incompleto ? 6000 : undefined);
     sincronizar(true).then(() => redesenharSeLeitura());
     voltar();
   }
@@ -1226,8 +1234,8 @@
           ${e.ja_votou ? `<dt>Votou</dt><dd>${esc(dataHora(e.votou_em))}${e.votou_marcado_por ? ' · marcado por ' + esc(nomePerfil(e.votou_marcado_por)) : ''}</dd>` : ''}
         </dl></div>
       <div class="linha-btns" style="margin-bottom:10px">
-        <a class="btn btn-ok" href="${telLink(e.celular)}">${icone('fone')} Ligar</a>
-        <a class="btn btn-sec" href="${zapLink(e.celular)}" target="_blank" rel="noopener">WhatsApp</a>
+        ${e.celular && e.celular.length >= 10 ? `<a class="btn btn-ok" href="${telLink(e.celular)}">${icone('fone')} Ligar</a>
+        <a class="btn btn-sec" href="${zapLink(e.celular)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       </div>
       ${e.lat ? `<a class="btn btn-pri btn-bloco" href="${mapsPonto(e.lat, e.lng)}" target="_blank" rel="noopener" style="margin-bottom:10px">${icone('pino')} Abrir a casa no mapa</a>` : '<p class="mudo pequeno">Sem localização marcada.</p>'}
       ${S.admin && !e.incompleto ? `<button class="btn ${e.ja_votou ? 'btn-sec' : 'btn-tracejado'} btn-bloco" id="b-votou" style="margin-bottom:16px">${icone('ok')} ${e.ja_votou ? 'Desmarcar "já votou"' : 'Marcar que já votou'}</button>` : ''}
@@ -1292,7 +1300,7 @@
         if (filtro.so === 'incompletos' && !e.incompleto) return false;
         if (q) {
           const alvo = normTxt([e.nome, e.endereco, nomeBairro(e), e.referencia, e.localidade_id ? nomeLocal(e.localidade_id) : ''].join(' '));
-          if (!alvo.includes(q) && !(qd.length >= 3 && e.celular.includes(qd))) return false;
+          if (!alvo.includes(q) && !(qd.length >= 3 && String(e.celular || '').includes(qd))) return false;
         }
         return true;
       });
@@ -1780,7 +1788,7 @@
   }
   function telaEquipe() {
     const grupos = {};
-    S.eleitores.forEach((e) => { (grupos[e.celular] = grupos[e.celular] || []).push(e); });
+    S.eleitores.forEach((e) => { if (e.celular && e.celular.length >= 10) (grupos[e.celular] = grupos[e.celular] || []).push(e); });
     const repetidos = Object.values(grupos).filter((g) => g.length > 1);
     const cards = S.perfis.slice().sort((a, b) => (b.papel === 'admin') - (a.papel === 'admin') || a.nome.localeCompare(b.nome)).map((p) => {
       const pres = S.presenca.find((x) => x.usuario_id === p.id);
