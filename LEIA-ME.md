@@ -36,7 +36,7 @@ O app funciona no celular e no computador, com ou sem internet. Ele tem duas par
 
 ## Parte 3 — Primeiro acesso (faça logo)
 
-1. Abra o link e toque em **Primeiro acesso do administrador**. Crie o seu usuário com uma senha de 4 letras ou números. Isso só funciona uma vez: quem fizer primeiro vira o administrador, por isso faça logo.
+1. Abra o link terminado em `#primeiro-acesso` (ex.: `https://ricardo695.github.io/cadastrador-de-votos/#primeiro-acesso`). Não há mais botão na tela de entrada. Crie o seu usuário com uma senha de 4 letras ou números. Isso só funciona uma vez: quem fizer primeiro vira o administrador, por isso faça logo.
 2. Em **Equipe** > **Criar acesso para a equipe**, crie o usuário e a senha de cada pessoa e mande para ela junto com o link.
 3. Para instalar:
    - no celular, abra o link no Chrome e toque em **⋮** > **Adicionar à tela inicial**;
